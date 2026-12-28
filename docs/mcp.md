@@ -54,6 +54,8 @@ You can ask for it in plain words: *"Flash the node and check with WebSDR that i
 | `status` | Receivers, who uses each one, what is being listened to |
 | `lora_listen`, `lora_frames` | One LoRa channel, or with `channel_plan` (`EU868`, `EU868-RX2`, `US915-2`…) all the 125 kHz channels of a LoRaWAN plan and every SF at once: frequency, bandwidth, SF, sync word, inverted IQ, implicit header; frames with payload, CRC, SNR, frequency error, airtime and the LoRaWAN / Meshtastic contents |
 | `lora_inspect` | One frame in depth: decoding steps, picture of the chirps, search for the settings that decode it, IQ file |
+| `lrfhss_listen`, `lrfhss_frames` | LR-FHSS (LoRaWAN DR8–DR11 in EU868, DR5–DR6 in US915), at the same time as LoRa: frames with payload, CRC, coding, hop sequence, headers received, SNR, offset and the LoRaWAN contents |
+| `lrfhss_inspect` | One LR-FHSS frame hop by hop: frequency, SNR and wrong bits of each one, and a picture |
 | `lora_keys` | LoRaWAN / Meshtastic keys, to check the MIC and decrypt |
 | `lora_record` | Raw IQ of the capture, up to 20 s |
 | `sensors_listen`, `sensors_frames` | OOK / FSK transmissions on 433 MHz or any other band: 395 rtl_433 protocols; unknown ones with timing and bits |
@@ -79,6 +81,6 @@ or one when both channels fit in its capture).
   test keys. They replace the ones entered in the LoRa tab.
 - Levels are relative to full scale (dBFS), not dBm: compare them with each other, do not use them as a calibrated power measurement.
 - A frame that arrives while a setting is being changed is lost, and LoRa detects one bandwidth at a time (125 kHz with `channel_plan`).
-- Kept in memory: the last 500 LoRa frames (IQ of the last 20) and the last 200 transmissions of the 433 application.
+- Kept in memory: the last 500 LoRa frames (IQ of the last 20), the last 300 LR-FHSS frames and the last 200 transmissions of the 433 application.
 
 Protocol revisions: 2026-07-28 (without sessions), 2025-11-25 and 2025-06-18. Code in `websdr/mcp/`, tests in `tests/test_mcp.py`.

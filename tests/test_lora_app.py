@@ -43,7 +43,7 @@ class Env:
 
 class Got:
     def __init__(self):
-        self.json, self.S, self.C, self.D = [], [], [], []
+        self.json, self.S, self.C, self.D, self.H = [], [], [], [], []
 
     def of(self, kind):
         return [m for m in self.json if m["type"] == kind]
@@ -60,7 +60,7 @@ async def collect(ws, seconds, until=None, got=None):
         if m.type == WSMsgType.TEXT:
             got.json.append(json.loads(m.data))
         elif m.type == WSMsgType.BINARY:
-            {b"S": got.S, b"C": got.C, b"D": got.D}[m.data[:1]].append(m.data)
+            {b"S": got.S, b"C": got.C, b"D": got.D, b"H": got.H}[m.data[:1]].append(m.data)
         else:
             break
         if until and until(got):
@@ -203,5 +203,49 @@ def test_deactivates_after_last_client_leaves(monkeypatch):
             ws = await e.client.ws_connect("/lora/ws")                       # wakes up again
             g = await collect(ws, 10, lambda g: g.S)
             assert g.S and e.lora.status()["running"]
+            await ws.close()
+    run(go())
+
+
+def test_lrfhss_packets_detail_csv_and_clear():
+    async def go():
+        async with Env() as e:
+            ws = await e.client.ws_connect("/lora/ws")
+            got = await collect(ws, 10, lambda g: g.S)
+            assert got.of("state")[0]["fhss"]["enabled"] and not got.H            # it listens by itself; the lines are only sent if asked for
+            await ws.send_json({"type": "channel", "freq_hz": 868.1e6})
+            await ws.send_json({"type": "fhss_live", "on": True})
+            got = await collect(ws, 40, lambda g: g.of("fhss_packet") and g.of("packet") and g.H)
+            p = got.of("fhss_packet")[0]
+            assert p["freq_hz"] == 867.9e6                                        # nobody said where it was
+            assert p["decoded"]["crc_ok"] and p["data_rate"] in ("EU868 DR8", "EU868 DR9") and p["debug"]["network"] == "lorawan"
+            lo, hi, n = struct.unpack_from("<ddH", got.H[0], 1)
+            assert lo < 868.1e6 - 168e3 and hi > 868.1e6 + 168e3 and len(got.H[0]) == 19 + n
+            await ws.send_json({"type": "fhss_get", "id": p["id"]})
+            d = (await collect(ws, 5, lambda g: g.of("fhss_detail"))).of("fhss_detail")[0]
+            m = d["map"]
+            assert d["packet"]["id"] == p["id"] and len(base64.b64decode(m["u8_b64"])) == m["rows"] * m["cols"]
+            w = next(w for w in d["waves"] if w)
+            assert len(d["waves"]) == len(p["hops"]) and len(w["hz"]) == 4 * (len(w["bits"]) + 2) and len(w["deg"]) == len(w["hz"]) + 1
+            await ws.send_json({"type": "fhss_get", "id": 99999})
+            await ws.send_json({"type": "fhss", "freq_hz": 868e6, "bw": 99})
+            assert len((await collect(ws, 5, lambda g: len(g.of("error")) >= 2)).of("error")) == 2
+            assert (await (await e.client.get("/lora/api/lrfhss/packets")).json())[0]["id"] == p["id"]
+            txt = await (await e.client.get("/lora/api/lrfhss/packets?format=csv")).text()
+            assert txt.startswith("id,time,freq_hz") and p["decoded"]["payload_hex"] in txt
+            assert (await (await e.client.get(f"/lora/api/lrfhss/packets/{p['id']}.json")).json())["id"] == p["id"]
+            assert (await e.client.get("/lora/api/lrfhss/packets/99999.json")).status == 404
+            txt = await (await e.client.get("/lora/api/packets?format=csv")).text()
+            assert txt.count("LR-FHSS") >= 1 and ",LoRa" in txt
+            await ws.send_json({"type": "clear"})
+            assert (await collect(ws, 5, lambda g: g.of("fhss_cleared"))).of("fhss_cleared") and not e.lora.fhss.packets
+            # the wide US channel needs a faster capture; switching off ends the thread
+            await ws.send_json({"type": "fhss", "freq_hz": 903e6, "bw": 8})
+            g = await collect(ws, 10, lambda g: g.of("state") and g.of("state")[-1]["channel"]["freq_hz"] == 903e6 and g.of("state")[-1]["hardware"]["sample_rate"] > 1024000)
+            assert g.of("state")[-1]["hardware"]["sample_rate"] == 1920000
+            await ws.send_json({"type": "fhss", "enabled": False})
+            await collect(ws, 5, lambda g: g.of("state") and not g.of("state")[-1]["fhss"]["enabled"])
+            await collect(ws, 1)
+            assert e.lora.fhss._thread is None
             await ws.close()
     run(go())

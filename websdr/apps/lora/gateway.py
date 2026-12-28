@@ -229,14 +229,14 @@ class Gateway:
     # ------------------------------------------------------------ which frames are real
     def _judge(self, found: list[dict]) -> list[dict]:
         """A strong frame also looks a little like other SFs or channels: what overlaps with a decoded frame and has no valid header itself, or
-        repeats its bytes with less signal, is a ghost.  A frame without a valid header waits until nothing else is being received there."""
+        repeats its bytes with less signal (or was followed twice), is a ghost.  A frame without a valid header waits until nothing else is being received there."""
         out = []
         for e in sorted(found, key=lambda e: -e["snr_db"]):
             if not (e.get("decoded") or {}).get("header_ok"):
                 self._doubtful.append((e["_ch"], e))
                 continue
             key = (e["sf"], e["decoded"].get("payload_hex"), e["iq_inverted"])
-            if any(k == key and c != e["channel"] and abs(s - e["start_sample"]) < 2 * (OS << e["sf"]) for k, c, s, _e in self._recent):
+            if any(k == key and abs(s - e["start_sample"]) < 2 * (OS << e["sf"]) for k, _c, s, _e in self._recent):
                 continue
             self._recent.append((key, e["channel"], e["start_sample"], e["end_sample"]))
             out.append(e)
@@ -263,7 +263,7 @@ class Gateway:
         """The last ``n`` kept samples of channel ``c`` (stream position of the first one, samples)."""
         if c not in self.live:
             return self.end, np.zeros(0, np.complex64)
-        x = self._x[self.live.index(c), -n:] if n else self._x[0, :0]
+        x = self._x[self.live.index(c), -n:].copy() if n else np.zeros(0, np.complex64)       # not a view: it would keep all the channels in memory
         return self.end - len(x), x
 
     def receiving(self, c: int) -> int | None:

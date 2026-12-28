@@ -101,7 +101,7 @@ class Hold:
                     self.peak = (center, fs, np.maximum(p[2], db), p[3] + 0.05 * (db - p[3]))
                 if self.lines is not None:
                     self.lines.append(spec)
-        for n in ("lines", "dfr", "audio", "frames", "aux", "sound"):
+        for n in ("lines", "dfr", "audio", "frames", "aux", "sound", "hop"):
             q = getattr(c, n, None)
             if q and not isinstance(q, bool):
                 if n == "lines" and self.lines is not None and q[0][:1] == b"W":
@@ -120,7 +120,7 @@ class Hold:
         if self.peak is None:
             return None
         center, fs, top, avg = self.peak
-        x = top - float(np.median(top))
+        x = top - float(np.percentile(top, 30))                # not the median: the signals may fill half the band
         mid = len(x) // 2
         x[mid - 4:mid + 5] = -99.0                             # the spike most receivers have at the centre
         f = center + (np.arange(len(x)) - mid) * fs / len(x)

@@ -107,18 +107,21 @@ gives a stable peak (peak/mean ratio). All clients share the chosen channel.
   the level is not used: each channel is correlated with the chirp of each SF all the time, a preamble is the same peak in 4
   of 5 consecutive symbols, and each one gets its own demodulator, starting from samples already received. Frames in different
   channels or SFs at the same time are all received. Uplink, downlink (inverted IQ) or both; the views follow the channel
-  with activity, or stay on the one you click. Limits: 125 kHz channels only (not the 250 kHz SF7 of EU868), the capture needs
+  with activity, or stay on one if you untick *follow the activity*. Limits: 125 kHz channels only (not the 250 kHz SF7 of EU868), the capture needs
   1.92 MS/s, and RX2 (869.525 MHz) does not fit with the lower channels: use the `EU868-RX2` plan (868.1, 868.3, 868.5 and
   869.525 MHz). In simulation it decodes as far below the noise as the single-channel receiver; not measured on the air.
 * Views: spectrum and waterfall of the capture, channel waterfall (chirps appear as diagonals), live symbols
   (per-window demodulation, not aligned to the symbol), score bars per SF, CFO and noise, and "Try bandwidths".
-* Packets: table with SNR/RSSI/CFO/airtime/CRC and a LoRaWAN summary (no MIC or decryption); the detail view shows
-  header, payload, symbols and per-symbol spectra. API: `GET /lora/api/packets[?format=csv]`,
+* Packets: one list for everything received, LoRa and LR-FHSS, with filters. The selected one shows together what it says (LoRaWAN, Meshtastic or
+  bytes) and how it was sent (its chirps and symbols, or its hops and the bits inside each one). API: `GET /lora/api/packets[?format=csv]`,
   `/lora/api/packets/<id>/symbols.json`, `/lora/api/status`.
 * Tools: IQ recording to `.cu8` (up to 20 s, download from `/lora/api/capture/<n>.cu8`; read it with `rtl_sdr`-compatible
   tools or GNU Radio), airtime calculator, duty cycle over the last minute and per-channel occupancy.
+* **LR-FHSS** (see `docs/lr-fhss.md`): receives the frequency hopping modulation of LoRaWAN DR8–DR11 (EU868) and DR5–DR6 (US915), which LoRa chips
+  send but cannot receive, by itself, anywhere in the captured spectrum and at the same time as LoRa: errors of each hop, signal bit by bit, LoRaWAN contents.
+  Demo: 867.9 MHz. Checked with recordings of a real SX1261 and a few DR8 frames received with an RTL-SDR.
 * Try it without a radio: `websdr --demo --open-app lora` (packets at 868.1 SF7, 868.3 SF9, 868.5 SF12 and, about 10 dB below the noise, 867.7 SF10).
-* **Debug panel** (LoRaWAN / Meshtastic, see `docs/lora-debug.md`): layered packet breakdown (PHY → MAC → payload) with a
+* **Packet analysis and keys** (LoRaWAN / Meshtastic, see `docs/lora-debug.md`): layered packet breakdown (PHY → MAC → payload) with a
   field-highlighted hex view, LoRaWAN MIC check + FRMPayload decryption with your keys (pure-Python AES, keys stay in
   localStorage and server memory), FCnt tracking, MAC commands, regional plans; Meshtastic presets/slots, default-key
   and custom-PSK decryption, protobuf decoding and a mesh view; PHY overrides (inverted IQ, implicit header, LDRO),

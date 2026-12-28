@@ -63,7 +63,7 @@ input[type=range]{accent-color:var(--accent);vertical-align:middle}
 .canvbox{position:relative;background:#05070a;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .canvbox canvas{display:block;width:100%}
 #cwf{height:300px}
-#dwf{height:170px}
+#dwf{height:300px}
 #symplot,#hist{height:105px}
 .symrow{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:8px}
 .cap{position:absolute;left:6px;top:3px;font-size:10px;color:var(--mute);pointer-events:none}
@@ -103,15 +103,18 @@ tbody tr.sel{background:#1d3347}
 .hwgrid input,.hwgrid select{width:100%}
 .tips ul{margin:0;padding-left:18px;color:var(--mute);font-size:12px;display:flex;flex-direction:column;gap:5px}
 
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--panel);border-left:1px solid var(--accent);box-shadow:-10px 0 30px #000a;z-index:20;display:flex;flex-direction:column}
-.dhead{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
-.dbody{overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:12px}
-.dbody h4{margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
-.dbody pre,.dbody textarea{margin:0;background:#0b0f14;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;color:#cfe;white-space:pre-wrap;word-break:break-all;width:100%}
-.dbody textarea{height:70px;resize:vertical}
-.dbody canvas{width:100%;height:200px;background:#05070a;border:1px solid var(--line);border-radius:6px;display:block}
+/* packets: the list and the selected one */
+.pklist{max-height:300px}
+.m-lo{color:#4cc2ff}.m-fh{color:#3ddc97}
+.sheetcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin-bottom:12px}
+.sheetcols>div{min-width:0}
+.sheetcols h4{margin-top:0!important}
+#sheet .fld>span{word-break:normal;overflow-wrap:anywhere}
+.diahead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 8px;padding-top:10px;border-top:1px solid var(--line)}
+#sheet .symrow{grid-template-columns:2fr 2fr 1fr}
+#heat{height:105px;image-rendering:pixelated}
 
-@media (max-width:1100px){.page{flex-direction:column}.side{flex:none;width:100%}.views{grid-template-columns:1fr}}
+@media (max-width:1100px){.page{flex-direction:column;align-items:stretch}.side{flex:none;width:100%}.views,#sheet .symrow{grid-template-columns:1fr}}
 
 /* chirp view */
 .krow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px}

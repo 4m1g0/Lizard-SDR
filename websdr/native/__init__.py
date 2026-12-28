@@ -60,6 +60,10 @@ API = {
         "lrpt_viterbi": (c_int, [c_void_p, c_int64, c_int64, c_void_p, c_void_p]),
         "lrpt_huffman": (c_int, [c_void_p, c_int64, c_int, c_void_p, c_void_p, c_void_p, c_void_p, c_void_p, c_void_p]),
     },
+    "lrfhss": {
+        "lrfhss_viterbi": (c_int, [c_void_p, c_int64, c_int, c_int, c_void_p, c_int, c_void_p]),
+        "lrfhss_sync": (c_int, [c_void_p, c_int64, c_int64, c_int64, c_int64, c_void_p, c_void_p]),
+    },
     "tetra": {
         "tetra_mix": (None, [c_void_p, c_int64, c_double, c_double, c_void_p]),
         "tetra_decimate": (None, [c_void_p, c_int64, c_int64, c_void_p, c_int64, c_void_p]),

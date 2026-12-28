@@ -145,7 +145,11 @@ def test_app_receives_every_channel_and_goes_back_to_one():
         assert len({s["channel"]["freq_hz"] for s in states}) > 1                          # the views followed the activity
         p = seen[-1]
         assert (await (await c.get(f"/lora/api/packets/{p['id']}/chirps")).json())["n_syms"] == len(p["symbols"])
-        await ws.send_json({"type": "focus", "freq_hz": 867.72e6})
+        await ws.send_json({"type": "focus", "freq_hz": 867.1e6})                         # looking at one does not pin the views to it
+        await until(lambda: states[-1]["channel"]["freq_hz"] == 867.1e6, 3)
+        await until(lambda: states[-1]["channel"]["freq_hz"] != 867.1e6, 10)
+        assert states[-1]["channel"]["freq_hz"] != 867.1e6 and states[-1]["multi"]["follow"]
+        await ws.send_json({"type": "focus", "freq_hz": 867.72e6, "follow": False})
         await until(lambda: states[-1]["channel"]["freq_hz"] == 867.7e6, 3)
         assert states[-1]["channel"]["freq_hz"] == 867.7e6 and not states[-1]["multi"]["follow"]
         for i in range(6):                                                                # switching while it receives must not stop the reader
@@ -171,3 +175,19 @@ def test_a_refused_retune_keeps_the_single_channel():
         with pytest.raises(ValueError, match="one channel"):
             a._focus({"freq_hz": 1})
     asyncio.run(go())
+
+
+def test_a_frame_followed_twice_is_reported_once():
+    g = Gateway(FS, C, F)
+    ev = lambda start, snr: {"_ch": 0, "channel": 0, "sf": 7, "t": 0.0, "snr_db": snr, "iq_inverted": False, "start_sample": start, "end_sample": start + 11840,
+                             "decoded": {"header_ok": True, "payload_hex": "40da1b0126"}}
+    assert len(g._judge([ev(5000, 12.3), ev(5000, 12.4)])) == 1 and not g._judge([ev(5001, 12.0)])     # in the same block of samples, or later
+    assert len(g._judge([ev(40000, 12.0)])) == 1                                                      # the device repeats it: another one
+
+
+def test_the_samples_of_a_channel_do_not_keep_the_other_ones_in_memory():
+    g = Gateway(FS, C, F, t0=0.0)
+    g.process(noise(FS // 4, 1))
+    for n in (0, 100):
+        x = g.samples(g.live[0], n)[1]
+        assert len(x) == n and x.base is None

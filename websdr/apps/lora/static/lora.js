@@ -9,7 +9,6 @@ const S = {
   hw: {center_hz: 868.1e6, sample_rate: 1024000, gain: null, ppm: 0, kind: '', name: ''},
   ch: {freq_hz: 868.1e6, bw: 125000, sf: 'auto', sync_word: null, fs_ch: 0, out_of_span: false},
   stats: {}, n: 0, sm: null, lo: -110, hi: -20, rangeInit: false,
-  packets: [], byId: new Map(), sel: null, selSyms: null, selSpec: null,
 };
 let ws = null, wsOk = false, retry = 1000, chTimer = 0, dragging = false, hoverX = -1;
 
@@ -25,6 +24,7 @@ const PRESETS = [
   {n: 'Meshtastic LongFast · 869.525 (250k SF11)', f: 869.525e6, bw: 250000, sf: 11},
   {n: 'Custom', f: null},
 ];
+const WIDE = [0, 1, 2, 3, 4, 5, 6, 7].map(i => Math.round(903e6 + 1.6e6 * i));                      // US915 DR5 and DR6: 1.5 MHz
 let GROUPS = [{id: 'EU868', name: 'EU863-870 · 8 channels', channels: []}];       // the rest comes from the server
 const EU868 = [868.1e6, 868.3e6, 868.5e6, 867.1e6, 867.3e6, 867.5e6, 867.7e6, 867.9e6, 869.525e6];
 
@@ -53,6 +53,7 @@ function connect() {
     if (t === 0x53) onSpectrum(dv, ev.data);
     else if (t === 0x43) onC(dv, ev.data);
     else if (t === 0x44) onD(dv, ev.data);
+    else if (t === 0x48) window.dispatchEvent(new CustomEvent('lora-hops', {detail: ev.data}));      // fhss.js
   };
 }
 function setConn() {
@@ -63,12 +64,9 @@ function onMsg(m) {
   window.dispatchEvent(new CustomEvent('lora-msg', {detail: m}));
   switch (m.type) {
     case 'state': onState(m); break;
-    case 'packet': onPacket(m); break;
-    case 'symbols': onSymbols(m); break;
     case 'capture': onCapture(m); break;
     case 'probe': onProbe(m); break;
     case 'chirps': window.dispatchEvent(new CustomEvent('lora-chirps', {detail: m})); break;
-    case 'cleared': S.packets = []; S.byId.clear(); S.sel = null; renderTable(true); closeDrawer(); updateOcc(); break;
     case 'error': showErr(m.message, true); break;
   }
 }
@@ -86,6 +84,7 @@ function onState(m) {
   const prev = S.ch.bw;
   Object.assign(S.ch, m.channel);
   S.multi = m.multi || null;
+  S.fh = m.fhss || null;
   S.stats = m.stats || {};
   if (m.error) showErr(m.error); else if ($('errBox').dataset.keep !== '1') showErr('');
   if (prev !== S.ch.bw) clearC();
@@ -100,7 +99,7 @@ function fillControls() {
   if (act !== $('sfSel')) $('sfSel').value = String(S.ch.sf);
   if (act !== $('syncIn')) $('syncIn').value = S.ch.sync_word == null ? '' : '0x' + S.ch.sync_word.toString(16).toUpperCase().padStart(2, '0');
   const pr = PRESETS.findIndex(p => p.f === Math.round(S.ch.freq_hz) && p.bw === S.ch.bw);
-  if (act !== $('preset')) $('preset').value = S.multi ? (S.multi.plan ? 'g:' + S.multi.plan : String(PRESETS.length - 1)) : String(pr >= 0 ? pr : PRESETS.length - 1);
+  if (act !== $('preset')) $('preset').value = S.multi ? (S.multi.plan ? 'g:' + S.multi.plan : String(PRESETS.length - 1)) : pr >= 0 ? String(pr) : S.ch.bw === 500000 && WIDE.includes(Math.round(S.ch.freq_hz)) ? 'w:' + Math.round(S.ch.freq_hz) : String(PRESETS.length - 1);
   document.querySelectorAll('#bwSeg button').forEach(b => { b.disabled = !!S.multi && b.dataset.bw !== '125000'; });
   $('freqIn').disabled = !!S.multi;
   if (act !== $('hwCenter')) $('hwCenter').value = fmtMHz(S.hw.center_hz, 4);
@@ -133,6 +132,10 @@ function fillStats() {
   $('sfConf').textContent = st.sf_confidence == null ? '—' : Math.round(conf * 100) + ' %';
   $('cfo').textContent = st.cfo_hz == null ? '—' : (st.cfo_hz / 1000).toFixed(2) + ' kHz';
   $('noise').textContent = st.noise_db == null ? '—' : st.noise_db.toFixed(1) + ' dB';
+  const h = S.fh || {}, hs = h.stats || {}, act = hs.active || [];
+  $('fhState').textContent = !h.enabled ? 'off' : act.length ? `receiving ${act[0].done}/${act[0].fragments}` : 'listening';
+  if (hs.overruns != null) { if (S.fhLost != null && hs.overruns > S.fhLost) S.fhSlow = Date.now(); S.fhLost = hs.overruns; }
+  if (h.enabled && Date.now() - (S.fhSlow || 0) < 5000) $('fhState').innerHTML = '<span class="bad" title="This computer cannot keep up and samples are lost. Use a lower sample rate or switch LR-FHSS off in Receiver &amp; presets">too slow</span>';
   $('actBar').style.width = (clamp(st.activity || 0, 0, 1) * 100) + '%';
   const sf = S.ch.sf !== 'auto' ? +S.ch.sf : (conf > 0.15 ? bs : null);
   $('dInfo').textContent = sf ? `SF${sf} · ${1 << sf} bins` : 'waiting for SF…';
@@ -257,6 +260,9 @@ function updateChBox() {
   const x0 = fToX(S.ch.freq_hz - S.ch.bw / 2, w), pw = Math.max(2, S.ch.bw / sr * w);
   el.style.display = (x0 + pw < 0 || x0 > w) ? 'none' : 'block';
   el.style.left = x0 + 'px'; el.style.width = pw + 'px';
+  const on = (S.fh && S.fh.enabled && S.fh.stats && S.fh.stats.active) || [], layer = $('fhlayer');       // LR-FHSS frames being received
+  if (layer.children.length !== on.length) layer.innerHTML = on.map(() => '<i><b>LR-FHSS</b></i>').join('');
+  on.forEach((a, i) => { const e = layer.children[i]; e.style.left = fToX(a.freq_hz - a.bw_hz / 2, w) + 'px'; e.style.width = Math.max(2, a.bw_hz / sr * w) + 'px'; });
 }
 
 /* ---------- all the channels of a plan at once ---------- */
@@ -318,7 +324,8 @@ an.addEventListener('wheel', e => {
 function fillPresets() {
   const v = $('preset').value;
   $('preset').innerHTML = `<optgroup label="All channels at once">${GROUPS.map(g => `<option value="g:${g.id}">${g.name}</option>`).join('')}</optgroup>` +
-    `<optgroup label="One channel">${PRESETS.map((p, i) => `<option value="${i}">${p.n}</option>`).join('')}</optgroup>`;
+    `<optgroup label="One channel">${PRESETS.map((p, i) => `<option value="${i}">${p.n}</option>`).join('')}</optgroup>` +
+    `<optgroup label="With a wide LR-FHSS channel (1.5 MHz)">${WIDE.map(f => `<option value="w:${f}">US915 · ${(f / 1e6).toFixed(1)} (500k + LR-FHSS)</option>`).join('')}</optgroup>`;
   if (v) $('preset').value = v;
 }
 fillPresets();
@@ -327,6 +334,7 @@ $('preset').onchange = () => {
   const v = $('preset').value;
   $('preset').blur();
   if (v.startsWith('g:')) { setMulti(v.slice(2)); return; }
+  if (v.startsWith('w:')) { send({type: 'fhss', enabled: true, freq_hz: +v.slice(2), bw: 8}); return; }
   const p = PRESETS[+v];
   if (p.f == null) { if (S.multi) setMulti(null); $('freqIn').disabled = false; $('freqIn').focus(); $('freqIn').select(); return; }
   setChannel(p.f, p.bw, true);
@@ -426,141 +434,9 @@ function flushD() {
 function frame() { flushC(); flushD(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 
-/* ---------- packets ---------- */
-const pad2 = n => String(n).padStart(2, '0');
-const fmtTime = t => { const d = new Date(t * 1000); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0').slice(0, 1)}`; };
-function lwSummary(lw) {
-  if (!lw) return '';
-  const pick = (re) => { const k = Object.keys(lw).find(k => re.test(k.toLowerCase().replace(/[^a-z]/g, ''))); return k ? lw[k] : undefined; };
-  const parts = [], mt = pick(/^mtype$/), da = pick(/^devaddr/), fc = pick(/^fcnt$/), fp = pick(/^fport$/);
-  if (mt !== undefined) parts.push(mt);
-  if (da !== undefined) parts.push('DevAddr ' + da);
-  if (fc !== undefined) parts.push('FCnt ' + fc);
-  if (fp !== undefined) parts.push('FPort ' + fp);
-  if (!parts.length) for (const [k, v] of Object.entries(lw)) if (typeof v !== 'object') parts.push(k + '=' + v);
-  return 'LoRaWAN · ' + parts.join(' ');
-}
-function summary(p) {
-  const d = p.decoded;
-  if (!d) return '<span class="dim">not decoded</span>';
-  if (!d.header_ok) return '<span class="dim">invalid header</span>';
-  const lw = lwSummary(d.lorawan);
-  const txt = d.payload_ascii && /^[\x20-\x7e]{3,}/.test(d.payload_ascii) ? d.payload_ascii : (d.payload_hex || '');
-  return esc(lw || txt);
-}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const f1 = (v, d = 1) => v == null ? '—' : (+v).toFixed(d);
-function rowHtml(p) {
-  const d = p.decoded;
-  const crc = !d || !d.header_ok ? '<span class="dim">—</span>' : d.crc_ok === true ? '<span class="ok">✓</span>' : d.crc_ok === false ? '<span class="bad">✗</span>' : '<span class="dim">no CRC</span>';
-  return `<td>${fmtTime(p.t)}</td><td>${fmtMHz(p.freq_hz, 3)}${p.iq_inverted ? ' <span title="inverted IQ: from a gateway">↓</span>' : ''}</td><td>${p.bw / 1000}</td><td>${p.sf}</td><td>${f1(p.snr_db)} dB</td>` +
-    `<td>${f1(p.rssi_dbfs)} dBFS</td><td>${f1(p.cfo_hz / 1000, 2)} kHz</td><td>${f1(p.airtime_ms)} ms</td><td>${d && d.header_ok ? d.length : '—'}</td><td>${crc}</td><td class="ct">${summary(p)}</td>`;
-}
-function onPacket(p) {
-  const known = S.byId.has(p.id);
-  S.byId.set(p.id, p);
-  if (known) { const tr = $('pkBody').querySelector(`tr[data-id="${p.id}"]`); if (tr) tr.innerHTML = rowHtml(p); if (S.sel === p.id) fillDrawer(); return; }
-  S.packets.push(p);
-  window.dispatchEvent(new CustomEvent('lora-packet', {detail: {id: p.id}}));
-  if (S.packets.length > 500) { const o = S.packets.shift(); S.byId.delete(o.id); }
-  renderTable(false, p);
-  updateOcc();
-}
-function renderTable(all, p) {
-  const body = $('pkBody');
-  if (all) body.innerHTML = '';
-  if (p) {
-    const tr = document.createElement('tr'); tr.dataset.id = p.id; tr.innerHTML = rowHtml(p);
-    body.insertBefore(tr, body.firstChild);
-    while (body.children.length > 500) body.lastChild.remove();
-  }
-  $('pkCount').textContent = S.packets.length + ' packets';
-  $('pkEmpty').classList.toggle('hidden', S.packets.length > 0);
-}
-$('pkBody').addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) selectPacket(+tr.dataset.id); });
-$('pkClear').onclick = () => send({type: 'clear'});
-
-function selectPacket(id) {
-  S.sel = id; S.selSyms = null; S.selSpec = null;
-  document.querySelectorAll('#pkBody tr').forEach(t => t.classList.toggle('sel', +t.dataset.id === id));
-  send({type: 'get_packet', id});
-  window.dispatchEvent(new CustomEvent('lora-select', {detail: {id}}));
-  fillDrawer(); drawSymPlot();
-  $('drawer').classList.remove('hidden');
-}
-function closeDrawer() { S.sel = null; $('drawer').classList.add('hidden'); document.querySelectorAll('#pkBody tr.sel').forEach(t => t.classList.remove('sel')); drawSymPlot(); }
-$('dClose').onclick = closeDrawer;
-function onSymbols(m) {
-  if (m.id !== S.sel) return;
-  S.selSyms = m.symbols; S.selSpec = null;
-  if (m.spectra_u8_b64) {
-    const bin = atob(m.spectra_u8_b64), u = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    S.selSpec = {n: m.n_syms, bins: m.nbins, u};
-  }
-  fillDrawer(); drawSymPlot();
-}
-const kv = o => '<table>' + Object.entries(o).map(([k, v]) => `<tr><td class="dim">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
-function fillDrawer() {
-  const p = S.byId.get(S.sel);
-  if (!p) return;
-  const d = p.decoded || {};
-  $('dTitle').textContent = `Packet #${p.id} · SF${p.sf} · ${fmtMHz(p.freq_hz, 4)} MHz`;
-  const head = {Time: new Date(p.t * 1000).toLocaleString('en-GB'), 'Frequency': fmtMHz(p.freq_hz, 4) + ' MHz', BW: p.bw / 1000 + ' kHz', SF: p.sf,
-    'SNR': f1(p.snr_db) + ' dB', 'RSSI': f1(p.rssi_dbfs) + ' dBFS', 'CFO': f1(p.cfo_hz, 0) + ' Hz', 'Preamble': p.preamble_syms + ' symbols',
-    'Sync word': p.sync_word == null ? '—' : '0x' + p.sync_word.toString(16).toUpperCase().padStart(2, '0'), 'Duration': f1(p.duration_ms) + ' ms', 'Airtime': f1(p.airtime_ms) + ' ms'};
-  const hdr = d.header_ok === undefined ? {Decoding: 'not available'} : {'Header': d.header_ok ? 'valid' : 'invalid', 'Length': d.length, 'CR': d.cr ? '4/' + (d.cr + 4) : '—',
-    'CRC present': d.crc_present, 'CRC OK': d.crc_ok, 'Corrected bits': d.corrected};
-  const lw = d.lorawan ? kv(d.lorawan) : '<span class="muted">Not a LoRaWAN frame (or it could not be parsed).</span>';
-  const syms = S.selSyms || p.symbols || [];
-  $('dBody').innerHTML = `<div><h4>Signal</h4>${kv(head)}</div><div><h4>PHY header</h4>${kv(hdr)}</div>` +
-    `<div><h4>Payload (hex)</h4><pre>${esc(d.payload_hex || '—')}</pre><h4 style="margin-top:8px">Payload (ASCII)</h4><pre>${esc(d.payload_ascii || '—')}</pre></div>` +
-    `<div><h4>LoRaWAN (no MIC check or decryption)</h4>${lw}</div>` +
-    `<div><h4>Symbols (${syms.length}) <button class="btn small" id="symCopy">Copy</button></h4><textarea readonly id="symTxt">${syms.join(' ')}</textarea></div>` +
-    `<div><h4>Per-symbol spectra</h4>${S.selSpec ? '<canvas id="heat"></canvas>' : '<span class="muted">No spectra for this packet.</span>'}</div>`;
-  $('symCopy').onclick = () => copy(syms.join(' '));
-  drawHeat();
-}
-function drawHeat() {
-  const sp = S.selSpec, c = $('heat');
-  if (!sp || !c) return;
-  const img = new ImageData(sp.n, sp.bins), u32 = new Uint32Array(img.data.buffer);
-  for (let s = 0; s < sp.n; s++) for (let b = 0; b < sp.bins; b++) u32[(sp.bins - 1 - b) * sp.n + s] = LUT[sp.u[s * sp.bins + b]];
-  c.width = sp.n; c.height = sp.bins; c.getContext('2d').putImageData(img, 0, 0);
-  c.style.imageRendering = 'pixelated';
-}
-function pktCsvRow(p) {
-  const d = p.decoded || {};
-  return [p.id, p.t, p.freq_hz, p.bw, p.sf, p.snr_db, p.rssi_dbfs, p.cfo_hz, p.airtime_ms, d.length, d.crc_ok, d.payload_hex, (p.symbols || []).join(' ')];
-}
-function copy(t) { if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); }
-$('dJson').onclick = () => { const p = S.byId.get(S.sel); if (p) copy(JSON.stringify(p, null, 2)); };
-$('dCsv').onclick = () => {
-  const p = S.byId.get(S.sel); if (!p) return;
-  copy('id,time,freq_hz,bw,sf,snr_db,rssi_dbfs,cfo_hz,airtime_ms,length,crc_ok,payload_hex,symbols\n' + pktCsvRow(p).map(v => v == null ? '' : v).join(','));
-};
-
-/* ---------- symbols of the selected packet ---------- */
-const symplot = $('symplot'), spx = symplot.getContext('2d'), hist = $('hist'), hx = hist.getContext('2d');
-function drawSymPlot() {
-  const p = S.byId.get(S.sel), syms = S.selSyms || (p && p.symbols) || [];
-  let [w, h] = fitCanvas(symplot, spx);
-  spx.fillStyle = '#05070a'; spx.fillRect(0, 0, w, h);
-  const [w2, h2] = fitCanvas(hist, hx);
-  hx.fillStyle = '#05070a'; hx.fillRect(0, 0, w2, h2);
-  if (!p || !syms.length) { spx.fillStyle = '#586577'; spx.font = '11px system-ui'; spx.fillText('Select a packet', 10, h / 2); return; }
-  const N = 1 << p.sf, X = i => 6 + i / Math.max(1, syms.length - 1) * (w - 12), Y = v => h - 6 - v / N * (h - 14);
-  spx.strokeStyle = '#4cc2ff55'; spx.lineWidth = 1; spx.beginPath();
-  syms.forEach((v, i) => i ? spx.lineTo(X(i), Y(v)) : spx.moveTo(X(i), Y(v))); spx.stroke();
-  spx.fillStyle = '#ffb84d';
-  syms.forEach((v, i) => { spx.beginPath(); spx.arc(X(i), Y(v), 2.2, 0, 7); spx.fill(); });
-  const NB = 32, bins = new Array(NB).fill(0);
-  syms.forEach(v => bins[Math.min(NB - 1, (v / N * NB) | 0)]++);
-  const mx = Math.max(...bins, 1), bw = (w2 - 8) / NB;
-  hx.fillStyle = '#4cc2ff';
-  bins.forEach((c, i) => { const bh = c / mx * (h2 - 18); hx.fillRect(4 + i * bw, h2 - 4 - bh, Math.max(1, bw - 1), bh); });
-}
-window.addEventListener('resize', () => { updateChBox(); fillMulti(); drawSymPlot(); });
+window.addEventListener('resize', () => { updateChBox(); fillMulti(); });
 
 /* ---------- tools ---------- */
 $('probeBtn').onclick = () => { $('probeMsg').textContent = 'analyzing…'; $('probeOut').innerHTML = ''; send({type: 'probe_bw'}); };
@@ -595,17 +471,17 @@ function calc() {
 ['aSf', 'aBw', 'aLen', 'aCr', 'aPre', 'aCrc', 'aHdr'].forEach(id => $(id).addEventListener('input', calc));
 calc();
 function updateOcc() {
-  const now = Date.now() / 1000, last = S.packets.filter(p => now - p.t <= 60);
+  const now = Date.now() / 1000, all = window.loraPackets ? window.loraPackets() : [], last = all.filter(p => now - p.t <= 60);
   const air = last.reduce((a, p) => a + (p.airtime_ms || 0), 0) / 1000;
   const duty = air / 60 * 100;
   $('duty').textContent = f1(duty, 2) + ' %'; $('rate').textContent = last.length;
   $('dutyBar').style.width = clamp(duty * 10, 0, 100) + '%';       // scale: 10 % = full bar
   const by = new Map();
-  for (const p of S.packets) if (now - p.t <= 300) by.set(Math.round(p.freq_hz / 1000), (by.get(Math.round(p.freq_hz / 1000)) || 0) + (p.airtime_ms || 0) / 1000);
+  for (const p of all) if (now - p.t <= 300) by.set(Math.round(p.freq_hz / 1000), (by.get(Math.round(p.freq_hz / 1000)) || 0) + (p.airtime_ms || 0) / 1000);
   const rows = [...by.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   $('occ').innerHTML = rows.map(([k, s]) => { const pc = s / 300 * 100; return `<div><span>${fmtMHz(k * 1000, 3)}${EU868.includes(k * 1000) ? '' : ' *'}</span><span class="tr"><i style="width:${clamp(pc * 10, 1, 100)}%"></i></span><span class="num">${f1(pc, 2)} %</span></div>`; }).join('');
 }
 setInterval(updateOcc, 2000);
 
-fillStats(); fillControls(); drawSymPlot(); connect();
+fillStats(); fillControls(); window.addEventListener('load', connect);
 })();

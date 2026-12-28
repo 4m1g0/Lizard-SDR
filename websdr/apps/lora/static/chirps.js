@@ -37,7 +37,7 @@ function setMode(m) {
   clearInterval(K.timer); K.timer = 0;
   if (m === 'live') { request(); K.timer = setInterval(request, 1500); } else if (K.sel != null) request();
 }
-window.addEventListener('lora-select', e => { K.sel = e.detail.id; if (K.mode === 'live') setMode('packet'); else request(); });
+window.addEventListener('lora-select', e => { K.sel = e.detail.id; if (K.sel == null) { if (K.mode !== 'live') { K.m = K.img = null; $('kInfo').textContent = ''; redraw(); } return; } if (K.mode === 'live') setMode('packet'); else request(); });
 window.addEventListener('lora-chirps', e => {
   const m = e.detail;
   if (K.mode === 'live' ? m.id !== 'live' : m.id !== K.sel) return;
@@ -104,7 +104,7 @@ function draw() {
   const m = K.m;
   if (!m || !K.img) {
     ctx.fillStyle = '#8b97a8'; ctx.font = '13px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText('Pick a packet from the table (or «Live») to see its chirps', r.width / 2, r.height / 2); return;
+    ctx.fillText('Pick a LoRa packet from the list (or «Live») to see its chirps', r.width / 2, r.height / 2); return;
   }
   const P = plot(), o = opt(), [a, b] = K.view, ns = m.symbol_samples, win = m.win_samples, hop = m.hop_samples;
   // spectrogram

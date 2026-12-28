@@ -242,6 +242,30 @@ def test_lora_says_why_nothing_came():
     run(go())
 
 
+def test_lrfhss_end_to_end():
+    async def go():
+        async with Rig() as r:
+            assert "lrfhss_listen first" in await r.fails("lrfhss_frames")
+            a = await r.tool("lrfhss_listen", freq_hz=867.9e6, bw_hz=137000)
+            assert a["settings"]["bw_hz"] == 136719 and a["app"] == "lora"
+            f = await r.tool("lrfhss_frames", since=a["cursor"], timeout_s=30, match={"crc_ok": True, "fields": {"lorawan.devaddr": f"{DEMO_DEVADDR:08X}"}})
+            assert f["ok"], f
+            x = f["items"][0]
+            assert x["modulation"] == "LR-FHSS" and x["data_rate"] in ("EU868 DR8", "EU868 DR9") and x["headers_ok"] >= 1
+            no = await r.tool("lrfhss_frames", since=a["cursor"], timeout_s=0, match={"payload_hex": "00"})
+            assert not no["ok"] and no["others"][0]["why_not"]
+            res = await r.raw("lrfhss_inspect", {"id": x["id"]})
+            d = json.loads(res["content"][0]["text"])
+            assert res["content"][1]["mimeType"] == "image/png" and len(d["frame"]["hops"]) > x["headers"]
+            url = d["links"]["json"]
+            assert (await (await r.c.get(url[url.index("/lora"):])).json())["id"] == x["id"]
+            a = await r.tool("lrfhss_listen", freq_hz=867.0e6)                                  # nobody sends there
+            f = await r.tool("lrfhss_frames", since=a["cursor"], timeout_s=3)
+            assert not f["ok"] and "no LR-FHSS header" in f["hint"], f
+            assert (await r.tool("stop"))["stopped"] == ["lora"]
+    run(go())
+
+
 def test_wide_channel_stays_inside_the_capture_after_a_retune():
     async def go():
         a = LoraApp(None)

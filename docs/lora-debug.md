@@ -1,6 +1,6 @@
 # LoRa debug tools: LoRaWAN and Meshtastic
 
-Added to the LoRa app (`/lora/`, panel **Debug**). Code: `websdr/apps/lora/{crypto,lorawan,meshtastic,debug}.py`
+Added to the LoRa app (`/lora/`, selected packet and card **Keys, mesh and presets**). Code: `websdr/apps/lora/{crypto,lorawan,meshtastic,debug}.py`
 (pure modules, no aiohttp), glue in `app.py`, UI in `static/debug.{js,css}`. Tests: `tests/test_lora_crypto.py`,
 `test_lora_lorawan.py`, `test_lora_meshtastic.py`, `test_lora_debug_app.py`.
 
@@ -25,8 +25,8 @@ BW; use "Probe bandwidths"). The Meshtastic header fields `next_hop`/`relay_node
 
 ## Using it
 
-* **Packets tab**: list with filters (network, DevAddr, node id, CRC OK only, "parse despite CRC"). Selecting a packet
-  (here or in the main table) shows: PHY (SNR, RSSI, CFO in Hz/ppm, timing offset STO in bins/µs, sampling-clock offset in
+* **Packets**: list with filters (protocol, modulation, DevAddr or node id, CRC OK only), with the LR-FHSS ones too. Selecting a packet
+  shows together what it says and its physical layer: PHY (SNR, RSSI, CFO in Hz/ppm, timing offset STO in bins/µs, sampling-clock offset in
   ppm, preamble up-chirps, sync word -> network guess with its two symbol values (8·nibble), header checksum, CRC,
   Hamming corrections, symbol-error hints from weak peaks / uncorrectable codewords), the MAC layer, the payload, the hex
   view coloured by field (MAC / address / counter / encrypted / payload / MIC) and the raw symbols. The button *show
@@ -42,7 +42,7 @@ BW; use "Probe bandwidths"). The Meshtastic header fields `next_hop`/`relay_node
   key) are always tried. Keys are stored only in the browser's localStorage and sent over the websocket to this server,
   which holds them in memory; they are never logged or written to disk, and never appear in packet exports or state
   messages (the state only lists the DevAddrs). Changing keys replays all stored packets (FCnt tracker and mesh view too).
-* **Mesh view**: nodes (last heard, hops away, packets, packets/min, SNR, position, battery, node info) and the text log.
+* **Meshtastic nodes**: nodes (last heard, hops away, packets, packets/min, SNR, position, battery, node info) and the text log.
 * **Receiver & presets**: Meshtastic region + preset + slot, LoRaWAN plan + channel + data rate -> *Tune receiver*
   sets frequency, BW, SF and sync word; PHY options: sync word, inverted IQ (conjugates the channel IQ before the
   detector), LDRO override, implicit header (length/CR/CRC; end of packet by energy).

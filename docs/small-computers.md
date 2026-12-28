@@ -19,6 +19,8 @@ One core of a desktop PC (Core Ultra 7 356H), demo signals:
 | Meteor LRPT, 1.92 MS/s | 52 % | 10 % |
 | ADS-B, 2 MS/s | 8 % | 2.6 % |
 | LoRa, one channel, all spreading factors, 1.024 MS/s | 11 % | 6.4 % |
+| LR-FHSS, whole capture, 1.024 MS/s, noise only | 21 % | 19 % |
+| LR-FHSS, whole capture, 1.92 MS/s, noise only | 33 % | 30 % |
 
 The sensors, TETRA and LRPT error correction loops give identical results in both versions; the filters agree to float32 rounding.
 The figures are for the signal processing alone, without the server and the pages. AIS, DMR and radiosondes have no loops of their own in C, only

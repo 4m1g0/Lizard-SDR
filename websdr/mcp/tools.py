@@ -12,7 +12,10 @@ import time
 
 import numpy as np
 
-from ..apps.lora import gateway
+from .. import rates
+from ..apps.lora import gateway, lrfhss
+from ..apps.lora.app import SAMPLE_RATES as LORA_RATES
+from ..apps.lora.fhss import tuning as fhss_tuning
 from ..device import DeviceError
 from . import png
 from .protocol import ToolError, text
@@ -124,6 +127,28 @@ def lora_frame(p: dict) -> dict:
     if a.get("network") in ("lorawan", "meshtastic"):
         out["network"], out["summary"] = a["network"], a.get("summary")
         out[a["network"]] = {k: v for k, v in a[a["network"]].items() if k not in _NOISE}
+    return out
+
+
+def fhss_frame(p: dict, hops: bool = False) -> dict:
+    """An LR-FHSS packet for the assistant; same names as ``lora_frame`` where they mean the same."""
+    d, a, raw = p["decoded"], p.get("debug") or {}, p["decoded"]["payload_hex"]
+    out = {"id": p["id"], "t": _round(p["t"], 3), "modulation": "LR-FHSS", "freq_hz": round(p["freq_hz"]), "data_rate": p["data_rate"], "bw_hz": round(p["bw_hz"]),
+           "grid_hz": p["grid_hz"], "cr": p["cr"], "headers": p["headers"], "headers_ok": p["headers_ok"], "hop_id": p["hop_id"], "snr_db": _round(p["snr_db"], 1),
+           "rssi_dbfs": _round(p["rssi_dbfs"], 1), "offset_hz": _round(p["offset_hz"], 0), "device_offset": p["device_offset"], "airtime_ms": _round(p["airtime_ms"]),
+           "crc_ok": d["crc_ok"], "corrected_bits": d["corrected"], "length": d["length"], "payload_hex": raw}
+    try:
+        s = bytes.fromhex(raw).decode()
+        if s and s.isprintable():
+            out["payload_text"] = s
+    except ValueError:
+        pass
+    if a.get("network") == "lorawan":
+        out["network"], out["summary"] = "lorawan", a.get("summary")
+        out["lorawan"] = {k: v for k, v in a["lorawan"].items() if k not in _NOISE}
+    if hops:
+        out["hops"] = [{k: _round(v, 1) for k, v in h.items()} for h in p["hops"]]
+        out["recovery"], out["clock_ppm"] = p["recovery"] or None, _round(p["clock_ppm"], 0)
     return out
 
 
@@ -508,6 +533,64 @@ class Toolbox:
                 v = np.frombuffer(base64.b64decode(c["u8_b64"]), np.uint8).reshape(c["rows"], c["cols"])
                 pic = png.block(png.heat(v[::-1]))
                 out["picture"] = f"chirps: {c['n_samples'] / c['fs'] * 1000:.1f} ms from left to right, {c['bw'] / 1000:g} kHz from bottom to top"
+        return [text(out)] + ([pic] if pic else [])
+
+    # ---- LR-FHSS, in the LoRa application
+    async def t_lrfhss_listen(self, a, progress, base):
+        app = self._app("lora", a)
+        f, bw = float(a["freq_hz"]), int(a.get("bw_hz") or 137000)
+        code = min(range(len(lrfhss.BW_HZ)), key=lambda i: abs(lrfhss.BW_HZ[i] - bw))
+
+        async def configure(running: bool) -> None:
+            app.fh = {**app.fh, "enabled": True}
+            new = fhss_tuning(f, code, app.hw["center_hz"] if running else 0.0, app.hw["sample_rate"], rates.under(LORA_RATES))
+            if "gain_db" in a:
+                new["gain"] = a["gain_db"]
+            if "ppm" in a:
+                new["ppm"] = a["ppm"]
+            app.fhss.stats = {}
+            if new:
+                await app._hardware(new)
+        async with self._lock:
+            h = await self._start(app, a, f, configure, ("hw", "fh"), lambda: bool(app.fhss.stats))
+        h.fhss_cursor, h.fhss_channel = app.fhss.next_id - 1, (f, code)
+        return {"listening": True, "app": app.id, "cursor": h.fhss_cursor, "settings": {"freq_hz": f, "bw_hz": round(lrfhss.BW_HZ[code]), "center_hz": app.hw["center_hz"],
+                "sample_rate": app.hw["sample_rate"], "gain_db": app.hw["gain"]}, "receiver": self._where(app), "viewers": len(app.clients) - 1}
+
+    async def t_lrfhss_frames(self, a, progress, base):
+        h = self._hold("lora", a, "lrfhss_listen")
+        cur = getattr(h, "fhss_cursor", None)
+        if cur is None or not h.app.fh["enabled"]:
+            raise ToolError("LR-FHSS is not being received: call lrfhss_listen first")
+        app, m = h.app, _lora_wants(a.get("match") or {})
+
+        def fetch(since):
+            return [fhss_frame(p) for p in list(app.fhss.packets) if p["id"] > since]
+        out = await self._collect(h, {**a, "since": a.get("since", cur)}, fetch, lambda: app.fhss.next_id - 1, lambda f: _lora_differs(f, m), progress)
+        if not out["ok"] and not out.get("reception_stopped"):
+            st, (f, code) = app.fhss.stats, h.fhss_channel
+            half = lrfhss.BW_HZ[code] / 2
+            covered = not fhss_tuning(f, code, app.hw["center_hz"], app.hw["sample_rate"], rates.under(LORA_RATES))
+            out["receiver_state"] = {**{k: st.get(k) for k in ("receiving", "headers", "frames", "dropped", "overruns")}, "covered": covered}
+            out["energy_in_channel"] = h.energy(f - half, f + half)
+            out["hint"] = ("frames arrived, but not like the ones expected: see others and why_not" if out.get("others") or out["received"] else
+                           "the receiver was tuned elsewhere and does not cover this channel any more: call lrfhss_listen again" if not covered else
+                           "a frame is arriving now: they last up to several seconds, call again with the same cursor" if st.get("receiving") else
+                           "the computer is too slow for this bandwidth: samples were lost" if st.get("overruns") else
+                           "headers were heard but no complete frame: weak signal or interference" if st.get("headers") else
+                           "no LR-FHSS header heard: check that the device sends LR-FHSS and not LoRa, its frequency and bandwidth, and the antenna")
+        return out
+
+    async def t_lrfhss_inspect(self, a, progress, base):
+        app = self._hold("lora", a, "lrfhss_listen").app
+        pid = int(a["id"])
+        d = app.fhss.detail(pid)
+        out = {"frame": fhss_frame(d["packet"], hops=True), "links": {"json": f"{base}/{app.id}/api/lrfhss/packets/{pid}.json"}}
+        pic, m = None, app.fhss.maps.get(pid)
+        if m is not None and a.get("image", True):
+            pic = png.block(png.heat(m["u8"][::-1]))
+            out["picture"] = (f"power, {m['t0_ms']:.0f} to {m['t1_ms']:.0f} ms from left to right (0 = beginning of the frame), "
+                              f"{m['f0_hz'] / 1e6:.4f} to {m['f1_hz'] / 1e6:.4f} MHz from bottom to top")
         return [text(out)] + ([pic] if pic else [])
 
     async def t_lora_keys(self, a, progress, base):
