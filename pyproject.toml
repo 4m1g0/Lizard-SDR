@@ -1,6 +1,6 @@
 [project]
 name = "web-sdr"
-version = "0.2.0"
+version = "0.3.0"
 description = "Multi-app web SDR for RTL-SDR: FM listening with spectrum/waterfall and a TETRA decoder"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "LICENSES/*", "NOTICE.md"]
