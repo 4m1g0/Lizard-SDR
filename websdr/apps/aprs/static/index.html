@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>APRS · WebSDR</title>
 <link rel="stylesheet" href="../static/map.css">
 <link rel="stylesheet" href="static/aprs.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -18,10 +20,6 @@
     </div>
   </div>
   <div class="group">
-    <div class="lbl">Width</div>
-    <select id="bwSel" title="Channel filter width"><option value="12500">12.5 kHz</option><option value="16000">16 kHz</option><option value="25000">25 kHz</option></select>
-  </div>
-  <div class="group">
     <div class="lbl">Gain</div>
     <span class="gainrow"><input type="checkbox" id="gainAuto" checked title="Automatic"> <span class="muted">auto</span>
     <input type="range" id="gain" min="0" max="49.6" step="0.1" value="30" disabled><b id="gainV" class="num">—</b></span>
@@ -29,16 +27,16 @@
   <div class="group meter">
     <div class="lbl">Signal <span class="rdsdot" id="carDot" title="Carrier detected"></span></div>
     <div class="smeter"><i id="sigBar"></i></div>
-    <div class="muted"><span id="sigTxt" class="num">— dBFS</span> · noise <span id="noiseTxt" class="num">—</span> · AFC <span id="afcTxt" class="num">0</span> Hz</div>
+    <div class="muted"><span id="sigTxt" class="num">— dBFS</span> · noise <span id="noiseTxt" class="num">—</span> · AFC <span id="afcTxt" class="num">0</span> Hz <span data-i="dBFS: level relative to the receiver's full scale. AFC: automatic correction applied to the receiver's frequency error."></span></div>
   </div>
   <div class="group meter">
     <div class="lbl">Modem audio</div>
     <div class="smeter"><i id="audBar"></i></div>
-    <div class="row"><button class="btn small" id="audioBtn" title="Listen to the 1200/2200 Hz tones">🔈 Listen</button><input type="range" id="vol" min="0" max="1" step="0.01" value="0.6" title="Volume"></div>
+    <div class="row"><button class="btn small primary" id="audioBtn" title="Listen to the 1200/2200 Hz tones">🔈 Listen</button><input type="range" id="vol" min="0" max="1" step="0.01" value="0.6" title="Volume"></div>
   </div>
   <div class="group">
     <div class="lbl">Packets</div>
-    <div class="stats"><b id="stDec" class="num">0</b> OK · <b id="stFail" class="num">0</b> bad · <b id="stRate" class="num">0</b>/min</div>
+    <div class="stats"><b id="stDec" class="num">0</b> OK · <b id="stFail" class="num">0</b> bad <span data-i="Bad: frames whose checksum was wrong (noise, collisions, weak signals)."></span> · <b id="stRate" class="num">0</b>/min</div>
     <div class="muted" id="stVar" title="Decodes per demodulator variant">—</div>
   </div>
   <div class="group">
@@ -51,6 +49,12 @@
       <button class="btn small" id="homeClr" title="Clear the position">✕</button>
     </div>
   </div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl">Width</div>
+    <select id="bwSel" title="Channel filter width"><option value="12500">12.5 kHz</option><option value="16000">16 kHz</option><option value="25000">25 kHz</option></select>
+  </div>
+  </div></details>
   <div class="conn"><span id="devTag" class="tag"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="banner" class="banner hidden"></div>
@@ -96,8 +100,8 @@
         <a class="btn small" href="api/stations.json?format=csv" download>CSV</a>
         <a class="btn small" href="api/stations.kml" download>KML</a></div>
       <div class="tablewrap"><table id="stTable"><thead><tr>
-        <th data-k="call">Callsign</th><th data-k="symbol">Sym.</th><th data-k="last_heard">Heard</th><th data-k="packets">Pkts</th>
-        <th data-k="distance_km">Dist.</th><th data-k="speed_kmh">km/h</th><th data-k="type">Last</th></tr></thead><tbody></tbody></table></div>
+        <th data-k="call" title="Station identifier; -9 and the like is the SSID">Callsign</th><th data-k="symbol" title="Map symbol the station chose">Symbol</th><th data-k="last_heard" title="Time since the last packet">Heard (ago)</th><th data-k="packets">Packets</th>
+        <th data-k="distance_km" title="From your position">Distance</th><th data-k="speed_kmh">Speed (km/h)</th><th data-k="type" title="Type of the last packet">Last</th></tr></thead><tbody></tbody></table></div>
     </div>
     <div class="pane hidden" id="pane-messages"><div id="msgList" class="pad"></div></div>
     <div class="pane hidden" id="pane-wx"><div id="wxList" class="pad wxgrid"></div></div>
@@ -121,6 +125,7 @@
   </aside>
 </main>
 <script src="../static/map.js"></script>
+<script src="../static/ui.js"></script>
 <script src="static/aprs.js"></script>
 </body>
 </html>

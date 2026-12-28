@@ -37,7 +37,7 @@ transcript, without touching anything. It also logs TETRA calls (see below).
   the filtered rows, *Transcribe pending* and *Delete matching*.
 * **Settings tab** is only for what is yours: a compact table of **custom entries** (single frequency, or from / to / step; mode, bandwidth,
   label, priority, lock; add, edit, remove) with JSON import / export, and a collapsed **Advanced** block with the technical knobs
-  (scan mode incl. discovery, squelch and timing, receivers, recording, storage and retention, locked-out frequencies, transcription model,
+  (scan mode incl. discovery, squelch and timing, receivers, recording, the GB limit, locked-out frequencies, transcription model,
   language, prompt and download state). Save writes `settings.json`.
 
 Layout checked at 1400x850 and 420 px wide (`img/scanner-narrow.png`); `#log`, `#settings` and `#advanced` in the URL open those tabs.
@@ -108,8 +108,12 @@ hits, one per transmission, so a long call does not stop the scan. With only one
 `~/.local/share/websdr/scanner/<YYYY-MM-DD>/<HHMMSS>_<MHz>_<mode>.wav` (`$WEBSDR_SCANNER_DIR` overrides the base; demo mode uses
 its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional; TETRA is 8 kHz), and `scanner.sqlite` next to it
 (stdlib `sqlite3`, WAL, indexes on time, frequency+time, day, STT status and source). Text search ignores case and accents.
-Retention: `days` and `GB` limits applied every 10 minutes and on demand; deleting a row deletes its WAV. Nothing is
-created on disk until the app is used.
+**How long recordings are kept**: *Keep recordings* above the transmissions offers 10 min, 30 min, 1 h, 2 h, 24 h, 30 days (the default) and *Never delete*.
+☆ on a row makes it a **favourite** (★): neither the time nor the GB limit removes it (it does not count for the GB limit), and *Delete matching* leaves
+it; its own ✕ deletes it after asking. Removing the ★ starts its age again. Recordings that existed before this version count their age from the first
+start of the new one, so none vanishes on upgrading. Expired recordings lose audio and text. The limits are applied every 30 s while the server runs,
+when the choice changes and with *Apply retention now*; in `settings.json` the time is `retention.days` (may be a fraction).
+Deleting a row deletes its WAV. Nothing is created on disk until the app is used.
 
 ## Transcription
 **OpenAI Whisper is the only speech-to-text engine**, run locally on the CPU (int8) by our own thin runtime
@@ -179,7 +183,7 @@ Screenshots (demo): `img/scanner-feed.png`, `img/scanner-log.png`, `img/scanner-
 
 ## API
 `GET api/status`, `GET/POST api/config` (returns the config, preset metadata with per-band cycle time, and the cycle estimate), `GET api/log` (`q freq_min freq_max freq tol day_from day_to min_conf source status with_text
-limit offset order`), `GET api/log/<id>`, `GET api/audio/<id>.wav`, `DELETE api/log/<id>`, `POST api/log/delete {ids | filter}`,
+limit offset order`), `GET api/log/<id>`, `GET api/audio/<id>.wav`, `DELETE api/log/<id>`, `POST api/log/<id>/keep {kept}`, `POST api/log/delete {ids | filter}`,
 `GET api/export.csv|json`, `POST api/transcribe {ids | pending}`, `GET api/stt`, `POST api/start|stop|purge`. WebSocket commands: `pause`, `resume`, `skip`, `monitor`, `lockout`. WebSocket protocol:
 header of `websdr/apps/scanner/app.py`.
 

@@ -230,9 +230,9 @@ function renderWx() {
     const w = s.weather;
     return `<div class="wx" data-call="${esc(s.call)}"><div class="n">${esc(s.call)} <span class="muted">${rel(w.t)}</span></div>` +
       `<div class="big">${w.temp_c == null ? '—' : w.temp_c.toFixed(1) + ' °C'}</div>` +
-      `<div class="muted">Humidity ${w.humidity ?? '—'} % · ${w.pressure_hpa ?? '—'} hPa</div>` +
-      `<div class="muted">Wind ${w.wind_dir != null ? wDir(w.wind_dir) + ' (' + w.wind_dir + '°) ' : ''}${w.wind_speed_kmh ?? '—'} km/h${w.gust_kmh != null ? ' · gust ' + w.gust_kmh : ''}</div>` +
-      `<div class="muted">Rain 1 h ${w.rain_1h_mm ?? '—'} mm · 24 h ${w.rain_24h_mm ?? '—'} mm</div></div>`;
+      `<div class="muted">Humidity ${w.humidity ?? '—'} % · pressure ${w.pressure_hpa ?? '—'} hPa</div>` +
+      `<div class="muted">Wind ${w.wind_dir != null ? wDir(w.wind_dir) + ' (' + w.wind_dir + '°) ' : ''}${w.wind_speed_kmh ?? '—'} km/h${w.gust_kmh != null ? ' · gusts ' + w.gust_kmh + ' km/h' : ''}</div>` +
+      `<div class="muted">Rain, last hour ${w.rain_1h_mm ?? '—'} mm · last 24 h ${w.rain_24h_mm ?? '—'} mm</div></div>`;
   }).join('') || '<div class="muted">No weather stations heard yet.</div>';
 }
 
@@ -242,22 +242,22 @@ function renderDetail() {
   const el = $('detail');
   if (!s) { el.innerHTML = '<div class="muted">Select a station on the map, in the table or in the log.</div>'; return; }
   const kv = [
-    ['Symbol', (s.symbol ? symBadge(s) + ' ' + esc(s.symbol_name || '') : '—')],
+    ['Symbol' + tip('The icon the station chose for itself.'), (s.symbol ? symBadge(s) + ' ' + esc(s.symbol_name || '') : '—')],
     ['Last heard', rel(s.last_heard) + ' (first heard ' + rel(s.first_heard) + ' ago)'],
     ['Packets', s.packets],
     ['Position', s.lat == null ? '—' : s.lat.toFixed(5) + ', ' + s.lon.toFixed(5)],
-    ['Distance', s.distance_km == null ? 'set your position' : s.distance_km + ' km, bearing ' + s.bearing + '° ' + wDir(s.bearing)],
-    ['Course / speed', s.course == null && s.speed_kmh == null ? '—' : fmtNum(s.course) + '° · ' + fmtNum(s.speed_kmh, 1) + ' km/h'],
+    ['Distance from you', s.distance_km == null ? 'set your position' : s.distance_km + ' km, bearing ' + s.bearing + '° ' + wDir(s.bearing)],
+    ['Course / speed' + tip('Direction of movement (0° north, 90° east) and speed over the ground.'), s.course == null && s.speed_kmh == null ? '—' : fmtNum(s.course) + '° · ' + fmtNum(s.speed_kmh, 1) + ' km/h'],
     ['Altitude', s.altitude_m == null ? '—' : s.altitude_m + ' m'],
-    ['Destination / path', esc(s.dst || '') + ' · ' + esc(s.path || '(direct)')],
+    ['Destination / path' + tip('The AX.25 destination field (often names the software) and the digipeaters that repeated the packet.'), esc(s.dst || '') + ' · ' + esc(s.path || '(direct)')],
     ['Type', esc(s.type || '') + (s.object ? ' (object of ' + esc(s.owner || '?') + (s.killed ? ', killed' : '') + ')' : '')],
     ['Roles', [s.digi ? 'digipeater' : '', s.igate ? 'igate' : '', s.weather ? 'weather' : ''].filter(Boolean).join(', ') || '—'],
   ];
-  if (s.phg) kv.push(['PHG', s.phg.power_w + ' W, ' + s.phg.height_m + ' m, ' + s.phg.gain_dbi + ' dBi, ' + (s.phg.directivity_deg == null ? 'omni' : s.phg.directivity_deg + '°')]);
-  if (s.range_km) kv.push(['Range', s.range_km + ' km']);
-  if (s.mice_message) kv.push(['Mic-E', esc(s.mice_message)]);
+  if (s.phg) kv.push(['PHG' + tip('What the station says about itself: transmit power, antenna height above ground, antenna gain and direction.'), s.phg.power_w + ' W, ' + s.phg.height_m + ' m, ' + s.phg.gain_dbi + ' dBi, ' + (s.phg.directivity_deg == null ? 'omni' : s.phg.directivity_deg + '°')]);
+  if (s.range_km) kv.push(['Radio range (announced)', s.range_km + ' km']);
+  if (s.mice_message) kv.push(['Mic-E message' + tip('Compact position format of many radios; carries a preset message such as En Route or Off Duty.'), esc(s.mice_message)]);
   if (s.status) kv.push(['Status', esc(s.status)]);
-  if (s.telemetry) kv.push(['Telemetry', '#' + esc(s.telemetry.seq) + ' ' + s.telemetry.analog.join(', ') + (s.telemetry.digital ? ' · ' + s.telemetry.digital : '')]);
+  if (s.telemetry) kv.push(['Telemetry' + tip('Sequence number, analogue values and digital bits as sent: their units are defined by each station.'), '#' + esc(s.telemetry.seq) + ' ' + s.telemetry.analog.join(', ') + (s.telemetry.digital ? ' · ' + s.telemetry.digital : '')]);
   kv.push(['Comment', esc(s.comment || '—')]);
   const recent = S.packets.filter(p => p.src === s.call).slice(-8).reverse();
   el.innerHTML = `<div class="detail"><h3>${esc(s.call)}</h3><div class="kv">${kv.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>` +

@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Satellites · WebSDR</title>
 <link rel="stylesheet" href="../static/map.css">
 <link rel="stylesheet" href="static/sat.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -15,16 +17,10 @@
       <input id="obsLat" type="text" size="8" placeholder="lat °N" inputmode="decimal" title="Latitude, degrees north (negative = south)">
       <input id="obsLon" type="text" size="8" placeholder="lon °E" inputmode="decimal" title="Longitude, degrees east (negative = west)">
       <input id="obsAlt" type="text" size="5" placeholder="alt m" inputmode="decimal" title="Altitude above sea level, metres">
-      <button class="btn small" id="obsGeo" title="Ask the browser for its location">Use my location</button>
+      <button class="btn small primary" id="obsGeo" title="Ask the browser for its location">Use my location</button>
       <button class="btn small" id="obsPick" title="Click a point on the map to set your position">Pick on map</button>
       <button class="btn small" id="obsClr" title="Forget the position">✕</button>
     </div>
-  </div>
-  <div class="group">
-    <div class="lbl">Orbital data (CelesTrak)</div>
-    <div class="row"><span id="tleTxt" class="muted">—</span>
-      <button class="btn small" id="tleRef" title="Download fresh TLEs (CelesTrak allows at most one update every 2 h)">Update</button>
-      <button class="btn small" id="tlePaste" title="Paste or upload TLEs when offline">Paste / file…</button></div>
   </div>
   <div class="group">
     <div class="lbl">Scheduler</div>
@@ -39,15 +35,23 @@
       </div></details>
     </div>
   </div>
-  <div class="group">
-    <div class="lbl">Map</div>
-    <label class="tl"><input type="checkbox" id="tilesOn" checked> OSM tiles</label>
-  </div>
   <div class="group meter">
     <div class="lbl">Receiver</div>
     <div class="smeter"><i id="sigBar"></i></div>
     <div class="muted" id="rxTxt">idle (no receiver held)</div>
   </div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl">Orbital data (CelesTrak)</div>
+    <div class="row"><span id="tleTxt" class="muted">—</span>
+      <button class="btn small" id="tleRef" title="Download fresh TLEs (CelesTrak allows at most one update every 2 h)">Update</button>
+      <button class="btn small" id="tlePaste" title="Paste or upload TLEs when offline">Paste / file…</button></div>
+  </div>
+    <div class="group">
+    <div class="lbl">Map</div>
+    <label class="tl"><input type="checkbox" id="tilesOn" checked> OSM tiles</label>
+  </div>
+  </div></details>
   <div class="conn"><span id="clockTag" class="tag hidden"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="banner" class="banner hidden"></div>
@@ -108,6 +112,7 @@
   <div class="muted" id="vMeta"></div><div id="vExtra" class="row"></div><img id="vImg" alt="decoded image"></div></dialog>
 
 <script src="../static/map.js"></script>
+<script src="../static/ui.js"></script>
 <script src="static/sat.js"></script>
 </body>
 </html>

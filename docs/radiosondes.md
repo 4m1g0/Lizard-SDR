@@ -59,6 +59,15 @@ errors of many kilometres are normal. It is shown only with at least 8 layers of
 
 With a receiver position the app also gives distance, bearing and elevation.
 
+## The page
+
+Every value is shown with its name and unit; the ⓘ explains the less obvious ones (hover or click). **Flight graphs** draws altitude, temperature, relative
+humidity, air pressure, vertical and horizontal speed of the selected sonde, all against time or all against altitude (then altitude goes up, as in a
+sounding). Pointing at or touching a graph marks that instant in every graph and writes its values below. What a sonde does not send says *not received*.
+
+The flight can be downloaded as **CSV** (one row per position, units in the column names: `lat_deg`, `alt_m`, `speed_ms`, `climb_ms`, `temp_c`,
+`humidity_pct`, `pressure_hpa`…), **GPX** and **KML**.
+
 ## HTTP and WebSocket
 
 `api/sondes` (JSON), `api/track/<serial>.csv`, `.gpx`, `.kml`; the messages of `/sonde/ws` are described at the top of `app.py`.

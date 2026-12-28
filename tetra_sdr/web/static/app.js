@@ -117,24 +117,55 @@ function onState(m) {
   updateAudioUi();
 }
 
+// The chips are made once and only their values change: they are refreshed many times a second and their ⓘ must stay clickable.
+const NET = [                                                          // [group, key, label, explanation]
+  ['Reception', 'status', 'Status', 'synced: the receiver follows the signal and decodes it. searching: nothing recognised yet on this frequency.'],
+  ['Reception', 'quality', 'Quality', 'Share of radio bursts received without bit errors (the bit error check). Above 90 % is good.'],
+  ['Reception', 'error', 'Freq. error', 'How far the signal is from the tuned frequency. If it stays above 1500 Hz, set the ppm correction.'],
+  ['Network', 'mode', 'Mode', 'TMO: trunked mode, through a network of base stations. DMO: direct mode, handheld to handheld.'],
+  ['Network', 'mcc', 'Country / network (MCC/MNC)', 'Mobile Country Code and Mobile Network Code: which country and which network this is.'],
+  ['Network', 'cc', 'Colour code', 'Number that tells apart neighbouring cells or groups of handhelds sharing a frequency.'],
+  ['Network', 'la', 'Location area', 'Area of the network this base station belongs to.'],
+  ['Network', 'enc', 'Cell encryption', 'Whether the cell encrypts its traffic. Encrypted calls cannot be heard.'],
+  ['Network', 'slots', 'Voice slots received', 'Time slots carrying speech received since the start.'],
+  ['Network', 'source', 'Source', null],
+];
+function netChip(key) {
+  let c = S.net && S.net[key];
+  if (c) return c;
+  S.net = {};
+  const box = $('net'), groups = {};
+  box.innerHTML = '';
+  for (const [group, k, label, why] of NET) {
+    if (!groups[group]) {
+      box.insertAdjacentHTML('beforeend', `<div class="grp"><span class="lbl">${group}</span><div class="row"></div></div>`);
+      groups[group] = box.lastChild.querySelector('.row');
+    }
+    groups[group].insertAdjacentHTML('beforeend', `<span class="chip hidden">${label} <b></b>${why ? ' ' + tip(why) : ''}</span>`);
+    const el = groups[group].lastChild;
+    S.net[k] = { el, b: el.querySelector('b') };
+  }
+  return S.net[key];
+}
 function renderNet(n) {
-  const chip = (label, val, cls = '') => `<span class="chip ${cls}">${label} <b>${esc(val)}</b></span>`;
+  const chip = (key, val, cls = '') => {
+    const c = netChip(key), show = val !== null && val !== undefined;
+    c.el.className = `chip ${cls}${show ? '' : ' hidden'}`;
+    if (show && c.b.textContent !== String(val)) c.b.textContent = val;
+  };
   const tot = n.bursts_ok + n.bursts_bad;
   const q = tot ? Math.round(100 * n.bursts_ok / tot) : null;
-  const qcls = q === null ? '' : q >= 90 ? 'good' : q >= 60 ? 'warn' : 'bad';
   const fe = Math.abs(n.freq_error_hz || 0);
-  const fcls = fe < 1500 ? 'good' : fe < 3000 ? 'warn' : 'bad';
-  let h = chip('Status', n.synced ? 'synced' : 'searching…', n.synced ? 'good' : 'warn');
-  h += chip('Mode', n.mode || '?');
-  if (n.mcc !== null && n.mcc !== undefined) h += chip('MCC/MNC', `${n.mcc}/${num(n.mnc)}`);
-  if (n.cc !== null && n.cc !== undefined) h += chip('CC', n.cc);
-  if (n.la !== null && n.la !== undefined) h += chip('LA', n.la);
-  if (n.encryption !== null && n.encryption !== undefined) h += chip('Cell encryption', n.encryption ? 'yes' : 'no', n.encryption ? 'bad' : 'good');
-  h += chip('Quality', q === null ? '—' : q + ' %', qcls);
-  h += chip('Freq. error', `${Math.round(n.freq_error_hz || 0)} Hz`, fcls);
-  h += chip('Voice slots', n.traffic_slots);
-  if (n.source) h += chip('Source', n.source);
-  $('net').innerHTML = h;
+  chip('status', n.synced ? 'synced' : 'searching…', n.synced ? 'good' : 'warn');
+  chip('mode', n.mode || '?');
+  chip('mcc', n.mcc === null || n.mcc === undefined ? null : `${n.mcc}/${num(n.mnc)}`);
+  chip('cc', n.cc);
+  chip('la', n.la);
+  chip('enc', n.encryption === null || n.encryption === undefined ? null : n.encryption ? 'yes' : 'no', n.encryption ? 'bad' : 'good');
+  chip('quality', q === null ? '—' : q + ' %', q === null ? '' : q >= 90 ? 'good' : q >= 60 ? 'warn' : 'bad');
+  chip('error', `${Math.round(n.freq_error_hz || 0)} Hz`, fe < 1500 ? 'good' : fe < 3000 ? 'warn' : 'bad');
+  chip('slots', n.traffic_slots);
+  chip('source', n.source || null);
   $('carrier').textContent = n.carrier || (n.freq_hz ? (n.freq_hz / 1e6).toFixed(4) + ' MHz' : '—');
 }
 
@@ -323,6 +354,8 @@ $('autoSec').onchange = sendAuto;
 setInterval(() => { if (S.state) S.state.channels.forEach(drawTimeline); }, 250);
 setInterval(updateAudioUi, 1000);
 connect();
+// the player is fixed at the bottom and grows when it wraps: keep the end of the page reachable
+new ResizeObserver(() => { document.body.style.paddingBottom = ($('player').offsetHeight + 16) + 'px'; }).observe($('player'));
 
 
 /* ---------- start / stop panel (driven by api/status) ---------- */
@@ -340,6 +373,7 @@ function showRadio(st) {
   radio.running = !!st.running;
   $('startPanel').classList.toggle('hidden', radio.running);
   $('stopRadio').classList.toggle('hidden', !radio.running);
+  $('net').classList.toggle('hidden', !radio.running);   // the last readings would look live
   document.querySelector('main').classList.toggle('hidden', !radio.running);
   document.getElementById('player').classList.toggle('hidden', !radio.running);
   $('audioBtn').classList.toggle('hidden', !radio.running);

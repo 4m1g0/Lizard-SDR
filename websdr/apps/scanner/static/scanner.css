@@ -102,7 +102,9 @@ button.pill{cursor:pointer}button.pill:hover{border-color:var(--accent)}
 .tx .fq small{font:11px system-ui,sans-serif}
 .tx .txt{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 .tx .txt.empty{color:var(--mute);font-style:italic}
-.tx .act{display:flex;gap:4px;opacity:.35;transition:.12s}
+.tx .act{display:flex;gap:8px;opacity:.35;transition:.12s}
+.tx.kept .act{opacity:1}
+.tx .act .star[aria-pressed=true]{color:var(--warn);border-color:var(--warn)}
 .tx:hover .act,.tx.open .act,.tx:focus-within .act{opacity:1}
 .tx .act .btn{padding:2px 8px}
 .tx audio{grid-column:1 / -1;width:100%;height:34px;margin-top:6px}
@@ -113,7 +115,9 @@ button.pill{cursor:pointer}button.pill:hover{border-color:var(--accent)}
 .badge.tetra{color:#c792ea;border-color:#5b3d6b}
 
 /* log filters */
-.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-bottom:8px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding-bottom:8px}
+.fgroup{display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%}
+.fgroup .row{min-height:30px}
 .scroll{overflow-x:auto}
 
 /* settings */

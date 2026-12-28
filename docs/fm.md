@@ -46,7 +46,7 @@ counter. Cost: ~2.5 ms of CPU per 66 ms block at 2.4 MS/s (measured on synthetic
 
 ## Saving IQ and audio
 Select a range: `✂ Select` then drag vertically on the waterfall, or the shortcuts **Last 10 s / 30 s / 1 min** (the most recent
-data, works live) and **Here → now** (from the playhead). Then `💾 Save…` (no selection = the last 30 s). The dialog shows the size of
+data, works live) and **Here → now** (from the playhead). Then `💾 Save recording…`, at the end of the time line (no selection = the last 30 s). The dialog shows the size of
 each option and why one is not available:
 
 | Option | File | Content |

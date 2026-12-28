@@ -53,6 +53,68 @@ const keepApp = (a) => {
   return k[a.id] !== undefined ? !!k[a.id] : (a.running && BACKGROUND_APPS.has(a.base));
 };
 
+/* ------------------------------------------------------------------ start page: what each application is for, and what to do without a receiver */
+const HOME = [
+  ['Listen', { fm: 'Hear broadcast radio, aircraft and two-way radio, and go back to what you missed.',
+    scanner: 'Watch many channels, record whatever is said and write it down.',
+    tetra: 'Hear TETRA networks and handhelds that are not encrypted.',
+    dmr: 'Hear DMR handhelds and repeaters, and see who calls whom.' }],
+  ['Maps', { adsb: 'See the aircraft flying around you.', ais: 'See the ships near the coast.',
+    aprs: 'See the stations, vehicles and weather reports of radio amateurs.',
+    sonde: 'Follow weather balloons: where they are, what they measure and where they will land.',
+    sat: 'Know when satellites pass over you and receive their pictures.' }],
+  ['Data', { ism: 'Read home sensors: thermometers, weather stations, car tyres, remote controls.',
+    lora: 'Inspect what a LoRa device sends, packet by packet.' }],
+  ['Tools', { sweep: 'Find out which frequencies are busy.', antennas: 'Design an antenna for what you want to hear, and measure yours.',
+    tx: 'Send test signals with a HackRF (read the legal notices first).' }],
+];
+function setHome(on) {
+  S.home = on;
+  $('home').classList.toggle('hidden', !on);
+  $('brand').setAttribute('aria-expanded', on);
+  renderHome(); renderDevice();
+}
+const noReceiver = () => !!S.devs && !devices().some((d) => d.present);
+// The server starts with an assumed RTL-SDR (no serial) when it finds no radio: ask it to look again, once, so that the page can tell.
+function probeAssumed() {
+  const [d, more] = devices();
+  if (S.probed || !d || more || d.kind !== 'rtl' || d.serial || d.owner || !d.present) return;
+  S.probed = true;
+  api('api/devices/rescan').then((r) => { S.devs = r; render(); }, () => {});
+}
+function renderHome() {
+  probeAssumed();
+  const none = noReceiver();
+  $('nohw').classList.toggle('hidden', !none || !!S.home);
+  if (!S.home) return;
+  const line = (a, text) => `<li><button data-app="${esc(a.id)}"><span class="ico">${esc(a.icon || '📻')}</span><b>${esc(a.title)}</b><span>${esc(text || a.description)}</span></button></li>`;
+  const known = HOME.flatMap(([, apps]) => Object.keys(apps));
+  const groups = HOME.map(([title, apps]) => [title, Object.entries(apps).map(([id, text]) => [appById(id), text]).filter(([a]) => a)]);
+  const rest = S.apps.filter((a) => a.base === a.id && !known.includes(a.id)).map((a) => [a]);
+  if (rest.length) groups.push(['Other', rest]);
+  const html = (none ? '<section class="nohwbox" role="alert"><h2>No receiver connected</h2><ol>' +
+      '<li>Plug in a receiver (RTL-SDR, HackRF or ADALM-Pluto) with its antenna. It is found by itself; if not, press <b>Rescan</b>.</li>' +
+      '<li>With an RTL-SDR, install your system\'s <code>rtl-sdr</code> package, which also stops the TV driver from taking it.</li>' +
+      '<li>A dongle on another computer: run <code>rtl_tcp -a 0.0.0.0</code> there and add it with <b>＋ Remote</b>.</li>' +
+      '<li>No radio at hand? Start the server with <code>websdr --demo</code> to try everything with made-up signals.</li></ol>' +
+      '<button class="btn pri" data-panel="rescan">Rescan</button> <button class="btn" data-panel="devices">Receivers and remote…</button></section>' : '') +
+    '<h1>What do you want to do?</h1>' +
+    groups.filter(([, list]) => list.length).map(([title, list]) => `<section><h2>${title}</h2><ul>${list.map(([a, text]) => line(a, text)).join('')}</ul></section>`).join('');
+  if ($('home').dataset.k !== html) { $('home').dataset.k = html; $('home').innerHTML = html; }
+}
+$('brand').onclick = (e) => { e.stopPropagation(); closePopups(); setHome(!S.home || !visible().some(Boolean)); };
+$('nohwHelp').onclick = () => setHome(true);
+$('home').onclick = async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.app) select(b.dataset.app);
+  else if (b.dataset.panel) {
+    e.stopPropagation();
+    if ($('devpanel').classList.contains('hidden')) $('device').click();
+    if (b.dataset.panel === 'rescan') { const r = await attempt(() => api('api/devices/rescan')); if (r) { S.devs = r; renderPanel(); render(); } }
+  }
+};
+
 /* ------------------------------------------------------------------ toasts */
 function toast(text, { action, onAction, bad, ms = 8000 } = {}) {
   const t = document.createElement('div');
@@ -182,6 +244,7 @@ function storeView() {
 }
 
 function select(id, q) {
+  if (S.home) setHome(false);
   const at = visible().indexOf(id);
   if (at >= 0) S.focus = at; else S.panes[S.focus] = id;
   const later = S.panes.indexOf(id, RECTS[S.layout].length);                  // it was waiting in a hidden pane
@@ -235,7 +298,7 @@ async function addInstance(base, beside) {
 }
 
 /* ------------------------------------------------------------------ rendering */
-function render() { renderTabs(); renderPanes(); renderDevice(); }
+function render() { renderTabs(); renderPanes(); renderDevice(); renderHome(); }
 
 function renderTabs() {
   const nav = $('apps'), key = S.apps.map((a) => a.id).join(',');
@@ -590,13 +653,14 @@ function onState(m) {
   if (!S.ready && S.apps.length) {
     S.ready = true;
     const want = QUERY.get('app') || S.panes[0] || localStorage.getItem(LAST);
-    const id = appById(want) ? want : (S.apps.find((a) => a.active) || S.apps[0]).id;
+    if (!appById(want) && !S.apps.some((a) => a.active)) { setHome(true); render(); return; }     // first visit: say what there is, take no receiver
+    const id = appById(want) ? want : S.apps.find((a) => a.active).id;
     const q = {};
     if (QUERY.get('app') === id) for (const k of ['freq', 'mode']) if (QUERY.get(k)) q[k] = QUERY.get(k);     // deep link: only for that app
     select(id, Object.keys(q).length ? q : null);
     return;
   }
-  if (!visible().some(Boolean) && S.apps.length) { S.layout = 1; S.focus = 0; select(S.apps[0].id); return; }
+  if (!S.home && !visible().some(Boolean) && S.apps.length) { S.layout = 1; S.focus = 0; select(S.apps[0].id); return; }
   layoutFrames(); render();
 }
 

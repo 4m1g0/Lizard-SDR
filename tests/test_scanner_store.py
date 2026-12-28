@@ -101,3 +101,48 @@ def test_rows_without_extra_do_not_break_filters(tmp_path):
     s.db.commit()
     assert s.distinct_extra("band") == []
     assert s.query({"band": "pmr"})[1] == 0 and s.query({"group": "1"})[1] == 0
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def test_favourites_never_expire_and_unstarring_does_not_delete_on_the_spot(tmp_path):
+    clock = Clock(1_800_000_000.0)
+    s = LogStore(tmp_path, clock=clock)
+    fav, other = mk(s, clock.t, 446006250, "fav"), mk(s, clock.t, 446031250, "other")
+    assert not fav["kept"] and s.set_kept(fav["id"], True)["kept"]
+    assert s.query({"kept": "1"})[1] == 1 and s.query({"kept": "0"})[1] == 1
+    clock.t += 9 * 60
+    assert s.purge(days=10 / 1440) == 0                                  # 10 minutes not yet passed
+    clock.t += 2 * 60
+    assert s.purge(days=10 / 1440) == 1 and s.get(other["id"]) is None
+    assert s.get(fav["id"]) is not None and s.abs(fav["path"]).exists()
+    assert s.purge(max_bytes=1) == 0                                     # nor the size limit, which it does not count for
+    assert s.purge(days=0) == 0                                          # Never
+    s.set_kept(fav["id"], False)
+    assert s.purge(days=10 / 1440) == 0                                  # its age starts again
+    clock.t += 11 * 60
+    assert s.purge(days=10 / 1440) == 1 and s.stats()["count"] == 0
+
+
+def test_recordings_from_before_the_upgrade_age_from_the_first_start(tmp_path):
+    old = LogStore(tmp_path)
+    t0 = 1_700_000_000.0
+    row = mk(old, t0, 446006250, "old")
+    old.db.execute("ALTER TABLE tx DROP COLUMN kept")                    # the table as it was before favourites
+    old.db.execute("ALTER TABLE tx DROP COLUMN age_from")
+    old.db.commit()
+    old.close()
+    clock = Clock(t0 + 100 * 86400)
+    s = LogStore(tmp_path, clock=clock)
+    assert s.purge(days=1) == 0 and s.get(row["id"]) is not None and s.abs(row["path"]).exists()
+    clock.t += 3600
+    s.close()
+    s = LogStore(tmp_path, clock=clock)                                  # a second start does not reset the age
+    clock.t += 86400 - 3600 + 1
+    assert s.purge(days=1) == 1 and not s.abs(row["path"]).exists()

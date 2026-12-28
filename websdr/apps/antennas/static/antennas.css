@@ -38,6 +38,10 @@ h3{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute
 .side label,.fgrid label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute)}
 .inl{display:flex;gap:6px;align-items:center;white-space:nowrap;color:var(--mute)}
 .params{display:flex;flex-direction:column;gap:10px}
+.params details{grid-column:1/-1;border:1px dashed var(--line);border-radius:8px;padding:6px 8px}
+.params summary{cursor:pointer;font-size:13px;color:var(--mute)}
+.params details[open] summary{margin-bottom:8px}
+.params details label{margin-bottom:8px}
 .out{padding:14px;min-width:0}
 .headrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 #pane-mine .headrow:not(:first-of-type){margin-top:22px}

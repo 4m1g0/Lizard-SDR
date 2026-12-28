@@ -254,3 +254,29 @@ def test_ui_files_config_payload_band_filter_and_skip_command(tmp_path):
             bad = await ws.receive(timeout=3)
             assert bad.type != 8                                                           # no error closes the socket
     asyncio.run(go())
+
+
+def test_keep_route_expiry_and_bulk_delete_spares_favourites(tmp_path, monkeypatch):
+    from websdr.apps.scanner import app as scanner_app
+    monkeypatch.setattr(scanner_app, "EXPIRY_PERIOD", 0.05)
+
+    async def go():
+        async with Rig(tmp_path) as r:
+            now = [1_800_000_000.0]
+            r.app.store.clock = lambda: now[0]
+            rows = [r.app.store.add(t_start=now[0], t_end=now[0] + 1, freq_hz=446006250 + i, mode="nfm", duration_s=1.0, label="x") for i in range(3)]
+            url = f"/scanner/api/log/{rows[0]['id']}/keep"
+            assert (await r.client.post(url, json={"kept": "yes"})).status == 400
+            assert (await r.client.post("/scanner/api/log/999/keep", json={"kept": True})).status == 404
+            assert (await (await r.client.post(url, json={"kept": True})).json())["kept"] == 1
+            assert (await r.client.post("/scanner/api/log/delete", json={"filter": {"kept": "1"}})).status == 400
+            assert (await (await r.client.post("/scanner/api/log/delete", json={"filter": {"freq": 446006251, "tol": 0}})).json())["deleted"] == 1
+            assert (await (await r.client.post("/scanner/api/config", json={"retention": {"days": 10 / 1440}})).json())["config"]["retention"]["days"] == 10 / 1440
+            assert r.app.store.stats()["count"] == 2                        # nothing is old yet
+            now[0] += 11 * 60
+            for _ in range(100):                                            # the periodic pass, with nothing scanning
+                if r.app.store.stats()["count"] == 1:
+                    break
+                await asyncio.sleep(0.05)
+            assert [x["id"] for x in r.app.store.query()[0]] == [rows[0]["id"]]
+    asyncio.run(go())

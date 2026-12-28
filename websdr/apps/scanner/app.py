@@ -14,7 +14,7 @@ Client -> server JSON: ``pause`` / ``resume`` (hold on the current channel), ``s
 HTTP (all under /scanner/): ``api/status``, ``api/config`` GET/POST, ``api/log`` (filters: q, freq_min, freq_max, freq, day_from, day_to,
 min_conf, source, status, with_text, limit, offset, order), ``api/log/<id>``, ``api/audio/<id>.wav``, ``DELETE api/log/<id>``,
 ``POST api/log/delete`` {ids | filter}, ``api/export.csv`` / ``api/export.json`` (same filters), ``POST api/transcribe`` {ids | pending},
-``POST api/start`` / ``api/stop``, ``POST api/purge``, ``GET api/stt``."""
+``POST api/start`` / ``api/stop``, ``POST api/purge``, ``POST api/log/<id>/keep {kept}``, ``GET api/stt``."""
 from __future__ import annotations
 
 import asyncio
@@ -39,6 +39,7 @@ from .store import LogStore, WavWriter, default_base
 from .stt import FakeTranscriber, Job, SttService, select_transcriber
 
 log = logging.getLogger("websdr.scanner")
+EXPIRY_PERIOD = 30.0          # s between two passes of the retention: the shortest choice is 10 minutes
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATE_PERIOD = 0.5
@@ -422,6 +423,8 @@ class ScannerApp(SdrApp):
             except DeviceError:
                 pass
         self._push_now(json.dumps({"type": "config", **self._config_payload()}))
+        if new["retention"] != old["retention"]:
+            await self.expire()
         return self.cfg
 
     # ------------------------------------------------------------ http / ws
@@ -436,6 +439,7 @@ class ScannerApp(SdrApp):
         r.add_get("/api/log", self._api_log)
         r.add_get("/api/log/{id}", self._api_log_one)
         r.add_delete("/api/log/{id}", self._api_log_delete_one)
+        r.add_post("/api/log/{id}/keep", self._api_log_keep)
         r.add_post("/api/log/delete", self._api_log_delete)
         r.add_get("/api/audio/{id}.wav", self._api_audio)
         r.add_get("/api/export.csv", self._api_export_csv)
@@ -445,9 +449,34 @@ class ScannerApp(SdrApp):
         r.add_post("/api/start", self._api_start)
         r.add_post("/api/stop", self._api_stop)
         r.add_post("/api/purge", self._api_purge)
+        app.cleanup_ctx.append(self._expiry_ctx)
         if STATIC_DIR.is_dir():
             r.add_static("/static/", STATIC_DIR, follow_symlinks=False)
         return app
+
+    # ---- retention: also while not scanning (DMR and TETRA calls land in this log too)
+    async def _expiry_ctx(self, _app):
+        async def loop():
+            while True:
+                await asyncio.sleep(EXPIRY_PERIOD)
+                try:
+                    if self._store is not None or ((self.base_dir and Path(self.base_dir)) or default_base(self.demo)).joinpath("scanner.sqlite").exists():
+                        await self.expire()
+                except Exception:
+                    log.exception("retention purge failed")
+        task = asyncio.ensure_future(loop())
+        yield
+        task.cancel()
+
+    async def expire(self) -> int:
+        """Apply the retention now and tell the open pages if something went."""
+        store = self.store
+        r = self.cfg["retention"]
+        n = await asyncio.get_running_loop().run_in_executor(None, lambda: store.purge(r["days"], r["max_gb"] * 1e9))
+        if n:
+            self._stats_cache = (0.0, {})
+            self._push_now(json.dumps({"type": "purged", "removed": n}))
+        return n
 
     async def _index(self, request):
         f = STATIC_DIR / "index.html"
@@ -542,12 +571,24 @@ class ScannerApp(SdrApp):
                 n = self.store.delete(ids=[int(i) for i in d["ids"]])
             except (TypeError, ValueError):
                 return web.json_response({"error": "ids must be integers"}, status=400)
-        elif isinstance(d.get("filter"), dict) and d["filter"]:
-            n = self.store.delete(flt=d["filter"])          # an empty filter would delete everything: refuse it
+        elif isinstance(d.get("filter"), dict) and d["filter"]:          # an empty filter would delete everything: refuse it
+            if str(d["filter"].get("kept", "")) == "1":
+                return web.json_response({"error": "favourites are deleted one by one"}, status=400)
+            n = self.store.delete(flt={**d["filter"], "kept": "0"})          # a bulk delete never takes a ★
         else:
             return web.json_response({"error": "give ids or a non-empty filter"}, status=400)
         self._stats_cache = (0.0, {})
         return web.json_response({"deleted": n})
+
+    async def _api_log_keep(self, request):
+        d = await self._json(request)
+        if not isinstance(d.get("kept"), bool):
+            return web.json_response({"error": "kept must be true or false"}, status=400)
+        row = self.store.set_kept(self._id(request), d["kept"])
+        if row is None:
+            return web.json_response({"error": "not found"}, status=404)
+        self._row_updated(row)
+        return web.json_response(row)
 
     async def _api_audio(self, request):
         row = self.store.get(self._id(request))
@@ -596,10 +637,7 @@ class ScannerApp(SdrApp):
         return web.json_response(self.status())
 
     async def _api_purge(self, request):
-        r = self.cfg["retention"]
-        n = await asyncio.get_running_loop().run_in_executor(None, lambda: self.store.purge(r["days"], r["max_gb"] * 1e9))
-        self._stats_cache = (0.0, {})
-        return web.json_response({"removed": n})
+        return web.json_response({"removed": await self.expire()})
 
     async def _sender(self, c: Client) -> None:
         ws = c.ws

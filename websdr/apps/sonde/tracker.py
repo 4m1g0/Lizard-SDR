@@ -233,7 +233,7 @@ def iso(t: float) -> str:
 def to_csv(s: Sonde) -> str:
     f = io.StringIO()
     w = csv.writer(f)
-    w.writerow(("time_utc", "lat", "lon", "alt_m", "speed_ms", "course_deg", "climb_ms", "temp_c", "humidity_pct", "pressure_hpa"))
+    w.writerow(("time_utc", "lat_deg", "lon_deg", "alt_m", "speed_ms", "course_deg", "climb_ms", "temp_c", "humidity_pct", "pressure_hpa"))
     for p in s.points():
         w.writerow([iso(p[0])] + ["" if v is None else v for v in p[1:]])
     return f.getvalue()

@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>AIS · WebSDR</title>
 <link rel="stylesheet" href="../static/map.css">
 <link rel="stylesheet" href="static/ais.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -15,7 +17,7 @@
       <input id="homeLat" type="text" inputmode="decimal" size="8" placeholder="lat" aria-label="Latitude">
       <input id="homeLon" type="text" inputmode="decimal" size="8" placeholder="lon" aria-label="Longitude">
       <button class="btn small" id="homeSet" title="Apply the typed position">Set</button>
-      <button class="btn small" id="homeGeo" title="Use the browser geolocation">Use my location</button>
+      <button class="btn small primary" id="homeGeo" title="Use the browser geolocation">Use my location</button>
       <button class="btn small" id="homePick" title="Click a point on the map to set the position">Pick on map</button>
       <button class="btn small" id="homeClear" title="No position: no range and bearing">Clear</button>
     </div>
@@ -25,11 +27,12 @@
     <span class="gainrow"><label class="tl"><input type="checkbox" id="gainAuto" checked> auto</label>
       <input type="range" id="gain" min="0" max="49.6" step="0.1" value="40" disabled aria-label="Gain"><b id="gainV" class="num">auto</b></span>
   </div>
-  <div class="group">
-    <div class="lbl">ppm</div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl" data-i="Frequency correction of the receiver, in parts per million.">ppm</div>
     <input id="ppm" type="number" value="0" step="1" min="-200" max="200" title="Frequency correction of the receiver">
   </div>
-  <div class="group">
+    <div class="group">
     <div class="lbl">Map</div>
     <div class="row">
       <label class="tl"><input type="checkbox" id="tilesOn"> tiles</label>
@@ -38,6 +41,7 @@
       <button class="btn small" id="fitBtn" title="Show every vessel">Fit</button>
     </div>
   </div>
+  </div></details>
   <div class="conn"><span id="devTag" class="tag"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="errBox" class="banner err hidden"><span id="errText"></span> <button class="btn small hidden" id="resumeBtn">Start again</button></div>
@@ -48,13 +52,13 @@
 <div class="statsbar">
   <div><b id="stVes">0</b><span>vessels</span></div>
   <div><b id="stPos">0</b><span>with position</span></div>
-  <div><b id="stA">0</b><span>msg/min A</span></div>
-  <div><b id="stB">0</b><span>msg/min B</span></div>
+  <div><b id="stA">0</b><span>msg/min on A</span></div>
+  <div><b id="stB">0</b><span>msg/min on B</span></div>
   <div><b id="stMsg">0</b><span>messages</span></div>
-  <div title="Clear bursts that did not pass the checksum"><b id="stBad">0</b><span>bad CRC</span></div>
+  <div title="Clear bursts that did not pass the checksum"><b id="stBad">0</b><span data-i="Messages that did not pass the checksum and were discarded.">bad CRC</span></div>
   <div><b id="stRange">—</b><span>max range</span></div>
-  <div title="Median carrier error of the received signals: mostly the error of this receiver"><b id="stOff">—</b><span>freq. error</span></div>
-  <div><b id="stCpu">—</b><span>decoder CPU</span></div>
+  <div title="Median carrier error of the received signals: mostly the error of this receiver"><b id="stOff">—</b><span data-i="Median carrier error of the received signals: mostly the error of this receiver.">freq. error</span></div>
+  <div><b id="stCpu">—</b><span data-i="Share of one processor core the decoder uses.">decoder CPU</span></div>
 </div>
 
 <div class="page">
@@ -96,10 +100,10 @@
   </h3>
   <div class="tablewrap">
     <table id="vTable"><thead><tr>
-      <th data-k="name">Name</th><th data-k="mmsi">MMSI</th><th data-k="country" class="l">Flag</th><th data-k="what" class="l">Type</th>
-      <th data-k="speed">Speed (kn)</th><th data-k="course">Course</th><th data-k="destination" class="l">Destination</th>
-      <th data-k="distance_km">Dist (km)</th><th data-k="bearing">Bearing</th><th data-k="level_db">dBFS</th><th data-k="messages">Msgs</th>
-      <th data-k="seen">Seen</th></tr></thead>
+      <th data-k="name">Name</th><th data-k="mmsi" title="Nine-digit radio identity">MMSI</th><th data-k="country" class="l">Flag</th><th data-k="what" class="l">Type</th>
+      <th data-k="speed">Speed (kn)</th><th data-k="course" title="Direction of movement over the ground: 0 north, 90 east">Course (°)</th><th data-k="destination" class="l">Destination</th>
+      <th data-k="distance_km">Dist (km)</th><th data-k="bearing" title="Direction from your position">Bearing (°)</th><th data-k="level_db" title="Closer to 0 is stronger">Signal (dBFS)</th><th data-k="messages">Messages</th>
+      <th data-k="seen" title="Time since the last message">Seen (ago)</th></tr></thead>
     <tbody id="vBody"></tbody></table>
     <div id="vEmpty" class="muted pad"></div>
   </div>
@@ -122,6 +126,7 @@
   10 to 40 km. Positions and names are what the ships send, nobody checks them: <b>not for navigation nor for emergencies</b>.</p>
 </section>
 <script src="../static/map.js"></script>
+<script src="../static/ui.js"></script>
 <script src="static/ais.js"></script>
 </body>
 </html>

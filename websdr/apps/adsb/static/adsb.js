@@ -173,13 +173,17 @@
     $('selClose').classList.toggle('hidden', !a);
     if (!a) return;
     $('sCall').textContent = a.flight || '—';
-    $('sHex').textContent = a.hex.toUpperCase() + (a.category ? ' · cat. ' + a.category : '');
-    const sq = $('sSq'); sq.textContent = a.squawk ? 'SQ ' + a.squawk : ''; sq.classList.toggle('em', !!a.emergency);
-    const rows = [['Altitude', a.alt_baro == null ? '—' : a.alt_baro.toLocaleString('en-GB') + ' ft'], ['Speed', fmt(a.gs, 0, ' kt')],
-      ['Track', fmt(a.track, 0, '°')], ['Vertical rate', a.baro_rate == null ? '—' : a.baro_rate + ' ft/min'],
-      ['Distance', fmt(a.distance_km, 1, ' km')], ['Bearing', fmt(a.bearing, 0, '°')],
-      ['Position', a.lat == null ? '—' : a.lat.toFixed(4) + ', ' + a.lon.toFixed(4)], ['RSSI', fmt(a.rssi, 1, ' dBFS')],
-      ['Messages', a.messages], ['Last seen', fmt(a.seen, 0, ' s')]];
+    $('sHex').textContent = a.hex.toUpperCase() + (a.category ? ' · category ' + a.category : '');
+    const sq = $('sSq'); sq.textContent = a.squawk ? 'Squawk ' + a.squawk : ''; sq.classList.toggle('em', !!a.emergency);
+    const rows = [['Altitude' + tip('Pressure altitude sent by the aircraft, in feet (1000 ft ≈ 305 m).'), a.alt_baro == null ? '—' : a.alt_baro.toLocaleString('en-GB') + ' ft'],
+      ['Ground speed' + tip('Speed over the ground, in knots (1 kt = 1.852 km/h).'), fmt(a.gs, 0, ' kt')],
+      ['Track' + tip('Direction of movement over the ground: 0° north, 90° east.'), fmt(a.track, 0, '°')],
+      ['Vertical speed' + tip('How fast it climbs (+) or descends (−), in feet per minute.'), a.baro_rate == null ? '—' : (a.baro_rate > 0 ? '+' : '') + a.baro_rate + ' ft/min'],
+      ['Squawk' + tip('Four-digit code given by air traffic control. 7500 hijack, 7600 radio failure, 7700 emergency.'), a.squawk || '—'],
+      ['Distance', fmt(a.distance_km, 1, ' km')], ['Bearing' + tip('Direction from your position to the aircraft: 0° north, 90° east.'), fmt(a.bearing, 0, '°')],
+      ['Position (lat, lon)', a.lat == null ? '—' : a.lat.toFixed(4) + '°, ' + a.lon.toFixed(4) + '°'],
+      ['Signal (RSSI)' + tip('Received level in dB relative to the receiver\'s full scale: closer to 0 is stronger.'), fmt(a.rssi, 1, ' dBFS')],
+      ['Messages received', a.messages], ['Last seen', fmt(a.seen, 0, ' s ago')]];
     $('selKv').innerHTML = rows.map(r => `<span>${r[0]}</span><span>${r[1]}</span>`).join('');
     drawSpark($('altSpark'), a.alt_hist || []);
   }

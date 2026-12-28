@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>ADS-B · WebSDR</title>
 <link rel="stylesheet" href="../static/map.css">
 <link rel="stylesheet" href="static/adsb.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -15,7 +17,7 @@
       <input id="homeLat" type="text" inputmode="decimal" size="9" placeholder="lat">
       <input id="homeLon" type="text" inputmode="decimal" size="9" placeholder="lon">
       <button class="btn small" id="homeSet" title="Apply the typed position">Set</button>
-      <button class="btn small" id="homeGeo" title="Use the browser geolocation">Use my location</button>
+      <button class="btn small primary" id="homeGeo" title="Use the browser geolocation">Use my location</button>
       <button class="btn small" id="homePick" title="Click a point on the map to set the position">Pick on map</button>
       <button class="btn small" id="homeClear" title="No position (global CPR only)">Clear</button>
     </div>
@@ -25,24 +27,26 @@
     <span class="gainrow"><input type="checkbox" id="gainAuto" title="Automatic"> <span class="muted">auto</span>
       <input type="range" id="gain" min="0" max="49.6" step="0.1" value="40"><b id="gainV" class="num">40 dB</b></span>
   </div>
-  <div class="group">
-    <div class="lbl">ppm</div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl" data-i="Frequency correction of the receiver, in parts per million.">ppm</div>
     <input id="ppm" type="number" value="0" step="1" min="-200" max="200" style="width:64px">
   </div>
-  <div class="group">
-    <div class="lbl">CRC correction</div>
+    <div class="group">
+    <div class="lbl" data-i="Repairs messages that arrive with one or two wrong bits.">CRC correction</div>
     <select id="fix" title="Error repair in DF17/18">
       <option value="0">None</option><option value="1" selected>1 bit</option><option value="2">2 bits (weak)</option>
     </select>
   </div>
-  <div class="group">
+    <div class="group">
     <div class="lbl">Trails</div>
     <select id="trails"><option value="0">No trail</option><option value="30">30 pts</option><option value="60" selected>60 pts</option><option value="200">200 pts</option></select>
   </div>
-  <div class="group">
+    <div class="group">
     <div class="lbl">Map</div>
     <label class="tl"><input type="checkbox" id="tilesOn" checked> OSM tiles</label>
   </div>
+  </div></details>
   <div class="conn"><span id="devTag" class="tag"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="errBox" class="banner err hidden"></div>
@@ -54,11 +58,11 @@
   <div><b id="stPos">0</b><span>with position</span></div>
   <div><b id="stPpm">0</b><span>positions/min</span></div>
   <div><b id="stRange">—</b><span>max range</span></div>
-  <div><b id="stCorr">0</b><span>CRC repaired</span></div>
+  <div><b id="stCorr">0</b><span data-i="Messages whose checksum was wrong by one or two bits and could be repaired.">CRC repaired</span></div>
   <div><b id="stGood">0</b><span>frames OK</span></div>
-  <div><b id="stBad">0</b><span>false preambles</span></div>
-  <div><b id="stCpu">—</b><span>demod CPU</span></div>
-  <div><b id="stNoise">—</b><span>noise dBFS</span></div>
+  <div><b id="stBad">0</b><span data-i="Things that looked like the start of a message but were not: noise or overlapped messages.">false preambles</span></div>
+  <div><b id="stCpu">—</b><span data-i="Share of one processor core the demodulator uses.">demod CPU</span></div>
+  <div><b id="stNoise">—</b><span>noise (dBFS)</span></div>
 </div>
 
 <div class="page">
@@ -83,7 +87,7 @@
       <canvas id="polar" width="300" height="300"></canvas>
     </section>
     <section class="card">
-      <h3>Frames by DF <span class="muted">message types</span></h3>
+      <h3 data-i="DF (downlink format) is the type of Mode S message.">Frames by type (DF)</h3>
       <div id="dfBars" class="dfbars"></div>
       <label class="tl" style="margin-top:6px"><input type="checkbox" id="rawOn"> show raw messages</label>
       <pre id="rawLog" class="rawlog hidden"></pre>
@@ -104,9 +108,18 @@
   </h3>
   <div class="tablewrap">
     <table id="acTable"><thead><tr>
-      <th data-k="flight">Callsign</th><th data-k="hex">ICAO</th><th data-k="squawk">Squawk</th><th data-k="alt_baro">Alt (ft)</th>
-      <th data-k="gs">Speed (kt)</th><th data-k="track">Track</th><th data-k="baro_rate">V/S (ft/min)</th><th data-k="distance_km">Dist (km)</th>
-      <th data-k="bearing">Bearing</th><th data-k="rssi">RSSI</th><th data-k="messages">Msgs</th><th data-k="seen">Seen</th></tr></thead>
+      <th data-k="flight">Callsign</th>
+      <th data-k="hex" title="Permanent 24-bit address of the aircraft">ICAO</th>
+      <th data-k="squawk" title="Code given by air traffic control; 7500, 7600 and 7700 are emergencies">Squawk</th>
+      <th data-k="alt_baro">Altitude (ft)</th>
+      <th data-k="gs" title="Ground speed in knots">Speed (kt)</th>
+      <th data-k="track" title="Direction of movement: 0 north, 90 east">Track (°)</th>
+      <th data-k="baro_rate" title="Positive climbing, negative descending">Vert. speed (ft/min)</th>
+      <th data-k="distance_km">Dist (km)</th>
+      <th data-k="bearing" title="Direction from your position">Bearing (°)</th>
+      <th data-k="rssi" title="Closer to 0 is stronger">Signal (dBFS)</th>
+      <th data-k="messages">Messages</th>
+      <th data-k="seen">Seen (s ago)</th></tr></thead>
     <tbody id="acBody"></tbody></table>
     <div id="acEmpty" class="muted pad">Waiting for aircraft… (in demo mode they appear within a few seconds)</div>
   </div>
@@ -122,6 +135,7 @@
   Limits: 8-bit RTL-SDR; ~10 % of the sampling phases at 2 MS/s decode badly (messages are repeated several times per second); the origin of the data is not verified (do not use this for anything critical).</p>
 </section>
 <script src="../static/map.js"></script>
+<script src="../static/ui.js"></script>
 <script src="static/adsb.js"></script>
 </body>
 </html>

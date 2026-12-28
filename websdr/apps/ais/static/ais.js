@@ -192,15 +192,15 @@
     $('sBadge').textContent = v.kind === 'ship' ? 'Class ' + v.class : ''; $('sBadge').classList.toggle('hidden', v.kind !== 'ship');
     $('sSub').textContent = [what(v), v.country].filter(Boolean).join(' · ');
     const speed = v.speed == null ? null : v.kind !== 'aircraft' && v.speed >= 102.2 ? '≥ 102 kn' : v.speed + ' kn';
-    const rows = [['MMSI', String(v.mmsi).padStart(9, '0')], ['Callsign', v.callsign], ['IMO', v.imo], ['Mother ship', v.mothership], ['Status', v.status_text],
-      ['Speed', speed], ['Course', v.course == null ? null : v.course + '°'], ['Heading', v.heading == null ? null : v.heading + '°'],
-      ['Rate of turn', v.turn ? v.turn + '°/min' : null], ['Altitude', v.altitude == null ? null : v.altitude + ' m'], ['Destination', v.destination],
-      ['ETA (UTC)', v.eta], ['Draught', v.draught ? v.draught + ' m' : null], ['Size', v.length ? v.length + ' × ' + (v.beam || '?') + ' m' : null],
-      ['Position', v.lat == null ? null : v.lat.toFixed(5) + ', ' + v.lon.toFixed(5) + (v.coarse ? ' (coarse)' : '')],
+    const rows = [['MMSI' + tip('Nine-digit radio identity of the vessel or station.'), String(v.mmsi).padStart(9, '0')], ['Callsign', v.callsign], ['IMO number' + tip('Permanent hull number of a ship.'), v.imo], ['Mother ship', v.mothership], ['Status', v.status_text],
+      ['Speed over ground' + tip('In knots: 1 kn = 1.852 km/h.'), speed], ['Course' + tip('Direction it actually moves over the ground: 0° north, 90° east.'), v.course == null ? null : v.course + '°'], ['Heading' + tip('Direction the bow points. It differs from the course with wind or current.'), v.heading == null ? null : v.heading + '°'],
+      ['Rate of turn' + tip('Degrees per minute; positive turns to starboard (right).'), v.turn ? v.turn + '°/min' : null], ['Altitude', v.altitude == null ? null : v.altitude + ' m'], ['Destination', v.destination],
+      ['Arrival (ETA, UTC)', v.eta], ['Draught' + tip('Depth of the hull under water.'), v.draught ? v.draught + ' m' : null], ['Length × beam', v.length ? v.length + ' × ' + (v.beam || '?') + ' m' : null],
+      ['Position (lat, lon)', v.lat == null ? null : v.lat.toFixed(5) + ', ' + v.lon.toFixed(5) + (v.coarse ? ' (coarse)' : '')],
       ['Virtual', v.virtual ? 'yes, no physical buoy' : null], ['Off position', v.off_position ? 'YES' : null], ['Clock (UTC)', v.utc],
       ['Safety text', v.text], ['Distance', v.distance_km == null ? null : `${v.distance_km.toFixed(1)} km (${(v.distance_km / 1.852).toFixed(1)} nm)`],
-      ['Bearing', v.bearing == null ? null : v.bearing.toFixed(0) + '°'], ['Signal', `${fmt(v.level_db, 1)} dBFS, SNR ${fmt(v.snr_db, 0)} dB, ch. ${v.ch}`],
-      ['Carrier error', fmt(v.freq_hz, 0, ' Hz')], ['Messages', v.messages], ['Last seen', age(v) + ' ago']];
+      ['Bearing' + tip('Direction from your position: 0° north, 90° east.'), v.bearing == null ? null : v.bearing.toFixed(0) + '°'], ['Signal' + tip('Level relative to full scale (closer to 0 is stronger), signal-to-noise ratio and AIS channel.'), `${fmt(v.level_db, 1)} dBFS, SNR ${fmt(v.snr_db, 0)} dB, ch. ${v.ch}`],
+      ['Carrier error' + tip('How far the signal is from the nominal frequency; mostly the error of this receiver.'), fmt(v.freq_hz, 0, ' Hz')], ['Messages', v.messages], ['Last seen', age(v) + ' ago']];
     $('selKv').innerHTML = rows.filter(r => r[1] != null && r[1] !== '').map(r => `<span>${r[0]}</span><span>${esc(r[1])}</span>`).join('');
   }
 

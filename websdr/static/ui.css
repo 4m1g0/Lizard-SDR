@@ -1,0 +1,21 @@
+/* Shared by the app pages, after their own style sheet: toolbar groups with a title and 8 px between them, the rarely used controls folded, ⓘ explanations. */
+header.tool{gap:8px;padding:8px;align-items:stretch}
+header.tool .group{border:1px solid var(--line);border-radius:8px;padding:6px 8px;gap:4px;justify-content:space-between;max-width:100%}
+header.tool .conn{margin-left:auto;align-self:center}
+header.tool .lbl{margin:0}
+header.tool .row,header.tool .gainrow{gap:8px;flex-wrap:wrap}
+details.moreopts{display:flex;align-self:stretch}
+details.moreopts>summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;border:1px dashed var(--line);border-radius:8px;padding:6px 10px;color:var(--mute);font-size:13px;user-select:none}
+details.moreopts>summary::-webkit-details-marker{display:none}
+details.moreopts>summary::after{content:"▾"}
+details.moreopts>summary:hover{color:var(--text);border-color:var(--accent)}
+details.moreopts[open]{order:9;flex-basis:100%;gap:8px;flex-wrap:wrap}       /* a row of its own: nothing is clipped at any width */
+details.moreopts[open]>summary::after{content:"▴"}
+details.moreopts>.morebox{display:contents}
+details.moreopts:not([open])>.morebox{display:none}
+.i{background:none;border:0;padding:0 2px;margin:0;color:var(--accent);font:inherit;font-size:12px;line-height:1;cursor:help;text-transform:none;letter-spacing:0;vertical-align:baseline}
+.tippop{position:fixed;z-index:50;max-width:min(320px,calc(100vw - 16px));background:var(--panel2);border:1px solid var(--accent);border-radius:8px;padding:8px 10px;color:var(--text);font:13px/1.45 system-ui,sans-serif;box-shadow:0 8px 24px #000a;text-transform:none;letter-spacing:0;text-align:left;white-space:normal}
+.tippop.hidden{display:none}
+th[title]{text-decoration:underline dotted #8b97a866;text-underline-offset:3px}
+header.tool .btn.primary{background:var(--accent);color:#04202e;border-color:var(--accent);font-weight:600}
+header.tool .btn.primary.on{background:#1d3b2e;color:var(--ok);border-color:var(--ok)}

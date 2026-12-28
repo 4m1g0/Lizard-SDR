@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Analyzer · WebSDR</title>
 <link rel="stylesheet" href="static/sweep.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -22,7 +24,7 @@
     </div>
   </div>
   <div class="group">
-    <div class="lbl">Resolution</div>
+    <div class="lbl" data-i="Width of each point of the spectrum: finer shows more detail and takes longer.">Resolution</div>
     <select id="binSel" title="Requested bin width; the actual one is sample_rate / FFT">
       <option value="250">250 Hz</option><option value="500">500 Hz</option><option value="1000">1 kHz</option>
       <option value="2000">2 kHz</option><option value="5000" selected>5 kHz</option><option value="10000">10 kHz</option>
@@ -30,36 +32,38 @@
     </select>
   </div>
   <div class="group">
-    <div class="lbl">Sample rate</div>
-    <select id="rateSel" title="Sample rate: sets the usable width per step (~75 %)">
-      <option value="1024000">1.024 MS/s</option><option value="1920000">1.92 MS/s</option>
-      <option value="2048000">2.048 MS/s</option><option value="2400000" selected>2.4 MS/s</option><option value="2560000">2.56 MS/s</option>
-    </select>
-  </div>
-  <div class="group">
-    <div class="lbl">Dwell / Settle (ms)</div>
-    <div class="row">
-      <input id="dwell" type="number" min="0" max="2000" step="1" value="5" title="Minimum integration time per step">
-      <input id="settle" type="number" min="0" max="1000" step="1" value="15" title="Samples discarded after each retune">
-    </div>
-  </div>
-  <div class="group">
-    <div class="lbl">Order</div>
-    <select id="orderSel" title="Step order"><option value="linear">Linear</option><option value="reverse">Reverse</option><option value="interleave">Interleaved</option></select>
-  </div>
-  <div class="group">
     <div class="lbl">Gain</div>
     <span class="gainrow"><input type="checkbox" id="gainAuto" checked title="Automatic"> <span class="muted">auto</span>
     <input type="range" id="gain" min="0" max="49.6" step="0.1" value="30" disabled><b id="gainV" class="num">—</b></span>
   </div>
   <div class="group">
-    <div class="lbl">Threshold</div>
+    <div class="lbl" data-i="How far above the noise something must be to count as a signal.">Threshold</div>
     <span class="gainrow"><input type="range" id="thr" min="3" max="25" step="0.5" value="8"><b id="thrV" class="num">8 dB</b></span>
   </div>
   <div class="group">
     <div class="lbl">&nbsp;</div>
     <div class="row"><button class="btn primary" id="runBtn">Pause</button><button class="btn" id="resetBtn" title="Resets the noise floor, signals and traces">Reset</button></div>
   </div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl">Sample rate</div>
+    <select id="rateSel" title="Sample rate: sets the usable width per step (~75 %)">
+      <option value="1024000">1.024 MS/s</option><option value="1920000">1.92 MS/s</option>
+      <option value="2048000">2.048 MS/s</option><option value="2400000" selected>2.4 MS/s</option><option value="2560000">2.56 MS/s</option>
+    </select>
+  </div>
+    <div class="group">
+    <div class="lbl" data-i="Dwell: time spent measuring at each step. Settle: samples thrown away after each retune while the receiver stabilises.">Dwell / Settle (ms)</div>
+    <div class="row">
+      <input id="dwell" type="number" min="0" max="2000" step="1" value="5" title="Minimum integration time per step">
+      <input id="settle" type="number" min="0" max="1000" step="1" value="15" title="Samples discarded after each retune">
+    </div>
+  </div>
+    <div class="group">
+    <div class="lbl">Order</div>
+    <select id="orderSel" title="Step order"><option value="linear">Linear</option><option value="reverse">Reverse</option><option value="interleave">Interleaved</option></select>
+  </div>
+  </div></details>
   <div class="conn"><span id="devTag" class="tag"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="errBox" class="banner err hidden"></div>
@@ -166,6 +170,7 @@
   </details>
 </main>
 </div>
+<script src="../static/ui.js"></script>
 <script src="static/sweep.js"></script>
 </body>
 </html>

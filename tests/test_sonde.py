@@ -415,7 +415,7 @@ def test_exports():
     s = fly(Tracker(), synth.Flight(40.47, -3.58, 630.0, 30800.0, 5.3, 0.0), step=20, end=7000)
     s.info["subtype"] = "<b>&"
     rows = to_csv(s).splitlines()
-    assert rows[0].startswith("time_utc,lat,lon") and rows[1].startswith("2001-09-09T01:46:40Z,40.47,-3.58,630.0") and len(rows) == 351
+    assert rows[0] == "time_utc,lat_deg,lon_deg,alt_m,speed_ms,course_deg,climb_ms,temp_c,humidity_pct,pressure_hpa" and rows[1].startswith("2001-09-09T01:46:40Z,40.47,-3.58,630.0") and len(rows) == 351
     ns = {"g": "http://www.topografix.com/GPX/1/1", "k": "http://www.opengis.net/kml/2.2"}
     g = ET.fromstring(to_gpx(s).encode())
     assert len(g.findall(".//g:trkpt", ns)) == 350 and [w.text for w in g.findall(".//g:wpt/g:name", ns)] == ["Burst", "Predicted landing (estimate)"]

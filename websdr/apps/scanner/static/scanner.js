@@ -44,6 +44,7 @@ function connect() {
     else if (m.type === 'config') onConfig(m);
     else if (m.type === 'tx_end') addFeed(m.row, true);
     else if (m.type === 'row') updateRow(m.row);
+    else if (m.type === 'purged') reloadFeed();
     else if (m.type === 'error') banner(m.message, 6000);
   };
 }
@@ -51,7 +52,7 @@ const send = (o) => S.ws && S.ws.readyState === 1 && S.ws.send(JSON.stringify(o)
 function onConfig(m) {
   S.cfg = m.config; S.presets = m.presets; S.estimate = m.estimate;
   $('demoTag').classList.toggle('hidden', !m.demo);
-  renderBands(); renderStatus(); fillSettings();
+  renderBands(); renderStatus(); fillKeep(); fillSettings();
 }
 
 /* ---------------------------------------------------------------- quick scan bands */
@@ -266,13 +267,14 @@ function rowHtml(r) {
   const title = r.label || bandName(band) || r.mode.toUpperCase();
   const sub = [bandName(band) !== title ? bandName(band) : '', r.ctcss_hz ? 'CTCSS ' + r.ctcss_hz + ' Hz' : ''].filter(Boolean).join(' · ');
   const txt = r.text ? esc(r.text) : (r.stt_status === 'pending' ? 'transcribing…' : esc(r.stt_reason || '(no text)'));
-  return `<div class="tx${S.openId === r.id ? ' open' : ''}" data-id="${r.id}" tabindex="0">` +
+  return `<div class="tx${r.kept ? ' kept' : ''}${S.openId === r.id ? ' open' : ''}" data-id="${r.id}" tabindex="0">` +
     `<div class="when">${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}<small>${rowDate(r.t_start)}</small></div>` +
     `<div class="who"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div>` +
     `<div class="fq">${r.freq_hz ? mhz(r.freq_hz) : '–'}<small>${esc(r.mode.toUpperCase())} · ${fmtDur(r.duration_s)}${r.snr_db != null ? ' · ' + r.snr_db + ' dB' : ''}</small></div>` +
     `<div class="txt${r.text ? '' : ' empty'}">${txt}${badges(r)}</div>` +
     `<div class="act">${r.path ? '<button class="btn small" data-act="play" title="Play (or click the row)">▶</button>' : ''}` +
     `${r.source === 'scan' ? '<button class="btn small" data-act="lock" title="Never stop on this frequency">🔒</button>' : ''}` +
+    `<button class="btn small star" data-act="keep" aria-pressed="${!!r.kept}" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button>` +
     `<button class="btn small" data-act="retry" title="Transcribe again">↻</button><button class="btn small bad" data-act="del" title="Delete">✕</button></div></div>`;
 }
 function playerEl() {
@@ -349,11 +351,14 @@ async function rowAction(e) {
   const id = +tx.dataset.id, b = e.target.closest('button[data-act]');
   if (!b || b.dataset.act === 'play') { openRow(id); return; }
   if (b.dataset.act === 'del') {
-    if (!confirm('Delete this transmission and its audio?')) return;
+    if (!confirm((S.rows.get(id) || {}).kept ? 'This one is a ★ favourite. Delete it and its audio?' : 'Delete this transmission and its audio?')) return;
     await api('log/' + id, {method: 'DELETE'}).catch((x) => banner(x.message, 5000));
     S.feed = S.feed.filter((r) => r.id !== id);
     if (S.openId === id) { S.openId = null; playerEl().pause(); playerEl().remove(); }
     renderFeed(); loadLog();
+  } else if (b.dataset.act === 'keep') {
+    const r = await post(`log/${id}/keep`, {kept: !(S.rows.get(id) || {}).kept}).catch((x) => (banner(x.message, 5000), null));
+    if (r) updateRow(r);
   } else if (b.dataset.act === 'retry') await post('transcribe', {ids: [id]}).catch((x) => banner(x.message, 5000));
   else if (b.dataset.act === 'lock') {
     const r = S.rows.get(id);
@@ -366,6 +371,30 @@ document.addEventListener('keydown', (e) => {
 });
 for (const id of ['feedHideEmpty', 'feedBand']) $(id).onchange = () => renderFeed();
 $('feedQ').oninput = () => renderFeed();
+
+async function reloadFeed() {                                            // some recordings expired
+  const j = await api('log?limit=40').catch(() => null);
+  if (!j) return;
+  S.feed = j.rows; j.rows.forEach((r) => S.rows.set(r.id, r)); renderFeed();
+  if (S.openId != null && !S.feed.some((r) => r.id === S.openId) && $('tab-log').classList.contains('hidden')) { S.openId = null; playerEl().pause(); playerEl().remove(); }
+  if (!$('tab-log').classList.contains('hidden')) loadLog();
+}
+
+/* ---------------------------------------------------------------- how long recordings are kept (the server counts in days) */
+const keepMinutes = () => Math.round(S.cfg.retention.days * 1440);
+const keepLabel = (m) => [...$('ret_days').options].find((o) => +o.value === m).textContent;
+function fillKeep() {
+  const sel = $('ret_days'), m = keepMinutes();
+  if (![...sel.options].some((o) => +o.value === m)) sel.add(new Option(m >= 1440 ? `${+(m / 1440).toFixed(1)} days` : `${m} min`, m));
+  if (document.activeElement !== sel) sel.value = String(m);
+}
+$('ret_days').onchange = async () => {
+  const sel = $('ret_days'), m = +sel.value, old = keepMinutes();
+  sel.blur();
+  if (m && (!old || m < old) && !confirm(`Recordings without ★ older than ${keepLabel(m)} will be deleted now. Continue?`)) { sel.value = String(old); return; }
+  try { S.cfg = (await post('config', {retention: {days: m / 1440}})).config; } catch (e) { banner(e.message, 6000); }
+  fillKeep();
+};
 
 /* ---------------------------------------------------------------- log */
 function filters() {
@@ -397,7 +426,8 @@ $('next').onclick = () => { S.page++; loadLog(); };
 $('filtDelete').onclick = async () => {
   const flt = Object.fromEntries(filters().entries()); delete flt.with_text;
   if (!Object.keys(flt).length) { alert('Set a search text, band or day first (deleting everything is not offered here).'); return; }
-  if (!confirm(`Delete ${S.total} transmissions and their audio files?`)) return;
+  if (flt.kept) { alert('★ favourites are deleted one by one: untick “★ only” first.'); return; }
+  if (!confirm(`Delete the ${S.total} transmissions that match, and their audio files? ★ favourites stay.`)) return;
   const r = await post('log/delete', {filter: flt}).catch((x) => (banner(x.message, 5000), null));
   if (r) { S.feed = []; renderFeed(); loadLog(); }
 };
@@ -462,7 +492,7 @@ function fillSettings() {
   const sel = (el, v) => { if (![...el.options].some((o) => o.value === v)) el.add(new Option(v, v)); el.value = v; };
   $('stt_enabled').checked = c.stt.enabled; sttSetModel(c.stt.model); sel($('stt_language'), c.stt.language);
   $('stt_prompt').value = c.stt.prompt || ''; $('stt_min_conf').value = c.stt.min_conf; $('stt_queue').value = c.stt.queue; $('stt_allow_download').checked = c.stt.allow_download;
-  $('ret_days').value = c.retention.days; $('ret_gb').value = c.retention.max_gb;
+  $('ret_gb').value = c.retention.max_gb;
   fillEntries();
   if (S.state && S.state.engine) renderLock(S.state.engine);
   const e = S.estimate; $('entryEst').textContent = e ? `Currently ${e.channels} channels, about ${e.cycle_s} s per cycle.` : '';
@@ -482,7 +512,7 @@ async function saveSettings() {
     ranges: ent.ranges, channels: ent.channels,
     stt: {enabled: $('stt_enabled').checked, model: $('stt_model').value, prompt: $('stt_prompt').value, language: $('stt_language').value,
           min_conf: +$('stt_min_conf').value, queue: +$('stt_queue').value, allow_download: $('stt_allow_download').checked},
-    retention: {days: +$('ret_days').value, max_gb: +$('ret_gb').value},
+    retention: {max_gb: +$('ret_gb').value},
   };
   try {
     const j = await post('config', upd);

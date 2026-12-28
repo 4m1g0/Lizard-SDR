@@ -138,6 +138,8 @@ input[type=range]{accent-color:var(--accent);vertical-align:middle}
 .btn.live.past{background:#d83a3a;border-color:#ff7b7b;color:#fff;animation:livepulse 1.4s ease-in-out infinite}
 @keyframes livepulse{0%,100%{box-shadow:0 0 0 0 #ff5c5c66}50%{box-shadow:0 0 0 6px #ff5c5c00}}
 .rwsel{min-width:170px}
+.btn.save{font-size:14px;white-space:nowrap}
+.rwrow{gap:8px}
 .btn:disabled{opacity:.45;cursor:default}
 .savebox{position:absolute;right:10px;bottom:calc(100% + 6px);width:min(460px,92%);background:var(--panel2);border:1px solid var(--accent);border-radius:10px;padding:10px 12px;box-shadow:0 8px 30px #000a;z-index:5;display:flex;flex-direction:column;gap:8px}
 .sbhead{display:flex;justify-content:space-between;align-items:center;gap:8px}

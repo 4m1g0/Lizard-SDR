@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>WebSDR</title>
 <link rel="stylesheet" href="static/shell.css">
 </head>
 <body>
 <header class="bar">
-  <div class="brand"><span class="logo">◉</span><span class="name">WebSDR</span></div>
+  <button id="brand" class="brand" title="Start page: what each application is for" aria-label="Start page" aria-expanded="false"><span class="logo">◉</span><span class="name">WebSDR</span></button>
   <nav id="apps" class="apps" aria-label="Applications"></nav>
   <button id="more" class="more" title="All applications" aria-label="All applications">▾</button>
   <div class="spacer"></div>
@@ -29,6 +30,8 @@
 <main id="stage">
   <div id="frames"></div>
   <div id="panes"></div>
+  <div id="nohw" class="nohw hidden" role="status">No receiver connected. <button class="btn" id="nohwHelp">What to do</button></div>
+  <div id="home" class="home hidden"></div>
   <div id="empty" class="empty hidden">No applications available.</div>
   <div id="offline" class="offline hidden" role="status">Connection to the server lost… reconnecting.</div>
   <div id="toasts" class="toasts" role="status" aria-live="polite"></div>

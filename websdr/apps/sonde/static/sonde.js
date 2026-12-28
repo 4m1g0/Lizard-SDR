@@ -19,6 +19,7 @@
 
   // ---------------------------------------------------------------- map
   const opts = Object.assign({labels: true, follow: false}, load('sonde.opts', {}));
+  let against = load('sonde.against', 'time');
   const map = new WsdrMap($('map'), {center: [40.4, -3.7], zoom: 6, tiles: WsdrMap.tilesPref(), rings: [50, 100, 200, 300]});
   WsdrMap.bindTiles(map, $('tilesOn'));
   const icon = map._icon.bind(map);
@@ -151,7 +152,7 @@
     d.dataset.serial = m.serial;
     const bits = [m.lat == null ? 'no position' : `${num(m.lat, 4)}, ${num(m.lon, 4)}  ${num(m.alt)} m`, m.climb == null ? '' : num(m.climb, 1, ' m/s'),
       m.temp == null ? '' : num(m.temp, 1, ' °C'), m.humidity == null ? '' : num(m.humidity, 0, ' %'), m.pressure == null ? '' : num(m.pressure, 1, ' hPa'),
-      m.sats == null ? '' : m.sats + ' sats'].filter(Boolean);
+      m.sats == null ? '' : m.sats + ' GNSS satellites'].filter(Boolean);
     d.innerHTML = `<span class="tm">${new Date(m.rx * 1000).toLocaleTimeString('en-GB')}</span> <b>${esc(m.serial)}</b> ${esc(m.subtype || m.kind)}` +
       `${m.frame == null ? '' : ' #' + esc(m.frame)}  ${esc(bits.join('  '))}${m.ecc < 0 ? ' <span class="bad">damaged</span>' : m.ecc > 0 ? ` <span class="tm">${esc(m.ecc)} fixed</span>` : ''}`;
     box.prepend(d);
@@ -166,7 +167,7 @@
   // ---------------------------------------------------------------- list and detail
   function select(serial) {
     if (!sondes.has(serial)) return;
-    sel = serial; dirty = true;
+    sel = serial; dirty = true; hover = null;
     if ($('logSel').checked) rebuildLog();
   }
   $('list').onclick = e => {
@@ -175,11 +176,13 @@
     const s = sondes.get(sel); if (s && s.lat != null) { fitted = true; map.setView(s.lat, s.lon); }
   };
   const PHASE = {unknown: 'heard', ground: 'on the ground', ascent: 'ascent', descent: 'descent', landed: 'landed'};
-  const badge = s => `<span class="phase ${esc(s.phase)}">${PHASE[s.phase] || esc(s.phase)}</span>`;
+  const PHASE_TIP = {unknown: 'Heard, but not enough positions yet to tell what it is doing.', ground: 'Not moving: waiting for the launch.', ascent: 'Going up under the balloon.',
+    descent: 'The balloon has burst: falling under the parachute.', landed: 'It has stopped moving after the descent.'};
+  const badge = s => `<span class="phase ${esc(s.phase)}" title="${PHASE_TIP[s.phase] || ''}">${PHASE[s.phase] || esc(s.phase)}</span>`;
   function drawList() {
     const rows = [...sondes.values()].sort((a, b) => (a.age > OLD) - (b.age > OLD) || (a.serial < b.serial ? -1 : 1));
     const html = rows.map(s => `<button class="item${s.serial === sel ? ' sel' : ''}${s.age > OLD ? ' old' : ''}" data-serial="${esc(s.serial)}">` +
-      `<span><b>${esc(s.serial)}</b>${badge(s)}</span><span class="r">${s.alt == null ? 'no position' : num(s.alt) + ' m'}</span>` +
+      `<span><b>${esc(s.serial)}</b>${badge(s)}</span><span class="r">${s.alt == null ? 'no position' : num(s.alt) + ' m high'}</span>` +
       `<span class="muted">${esc(s.subtype || s.type)} · ${mhz(s.freq)} MHz</span>` +
       `<span class="muted r">${s.distance_km == null ? '' : num(s.distance_km, 0, ' km ') + compass(s.bearing) + ' · '}${span(s.age)} ago</span></button>`).join('') ||
       '<div class="muted">No sondes yet. Launches are usually around 23:00 and 11:00 UTC.</div>';
@@ -193,35 +196,41 @@
   function drawDetail() {
     const s = sondes.get(sel), box = $('detail');
     if (!s) { box.innerHTML = '<div class="muted">Select a sonde to see its details.</div>'; return; }
-    const kv = [], add = (k, v) => { if (v != null && v !== '') kv.push(`<div>${k}</div><div>${v}</div>`); };
-    const pt = p => `${num(p.lat, 4)}, ${num(p.lon, 4)}`;
-    if (s.lat != null) add('Position', `${num(s.lat, 5)}, ${num(s.lon, 5)}`);
-    if (s.speed != null) add('Wind drift', `${num(s.speed * 3.6)} km/h${s.course == null ? '' : ` towards ${num(s.course)}° ${compass(s.course)}`}`);
-    if (s.distance_km != null) add('From here', `${num(s.distance_km, 1)} km, bearing ${num(s.bearing)}° ${compass(s.bearing)}, elevation ${num(s.elevation, 1)}°`);
-    if (s.pressure != null) add('Pressure', num(s.pressure, 1, ' hPa'));
+    const kv = [], add = (k, v, why) => { if (v != null && v !== '') kv.push(`<div>${k}${why ? ' ' + tip(why) : ''}</div><div>${v}</div>`); };
+    const pt = p => `${num(p.lat, 4)}°, ${num(p.lon, 4)}°`;
+    if (s.lat != null) add('Position (lat, lon)', `${num(s.lat, 5)}°, ${num(s.lon, 5)}°`);
+    if (s.speed != null) add('Horizontal speed', `${num(s.speed * 3.6)} km/h${s.course == null ? '' : ` towards ${num(s.course)}° ${compass(s.course)}`}`,
+      'The sonde drifts with the wind, so this is the wind speed at its height. Course: 0° north, 90° east.');
+    if (s.distance_km != null) add('Distance from you', `${num(s.distance_km, 1)} km`);
+    if (s.distance_km != null) add('Bearing', `${num(s.bearing)}° ${compass(s.bearing)}`, 'Direction to look or point the antenna: 0° north, 90° east.');
+    if (s.distance_km != null) add('Elevation', `${num(s.elevation, 1)}° above the horizon`, 'Angle upwards from your position to the sonde. Near 0° or below, hills and buildings hide it.');
+    if (s.humidity != null) add('Relative humidity', num(s.humidity, 0, ' %'));
+    if (s.pressure != null) add('Air pressure', num(s.pressure, 1, ' hPa'));
     if (s.launch) add('Launch', `${utc(s.launch.t)} UTC, ${pt(s.launch)}`);
-    if (s.burst) add('Burst', `${num(s.burst.alt)} m, ${utc(s.burst.t)} UTC`);
-    else if (s.max_alt != null) add('Highest', num(s.max_alt, 0, ' m'));
-    if (s.t != null) add('Sonde time', new Date(s.t * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC');
-    add('Signal', `${mhz(s.freq)} MHz, ${num(s.level_db)} dBFS${s.snr_db == null ? '' : `, ${num(s.snr_db)} dB over the noise`}`);
-    add('Frames', `${s.frames}${s.frame == null ? '' : `, last #${esc(s.frame)}`}, ${span(s.age)} ago`);
-    if (s.sats != null) add('Satellites', esc(s.sats));
+    if (s.burst) add('Burst', `${num(s.burst.alt)} m, ${utc(s.burst.t)} UTC`, 'Highest point, where the balloon broke and the fall began.');
+    else if (s.max_alt != null) add('Highest so far', num(s.max_alt, 0, ' m'));
+    if (s.t != null) add('Sonde clock', new Date(s.t * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC');
+    add('Signal', `${mhz(s.freq)} MHz, ${num(s.level_db)} dBFS${s.snr_db == null ? '' : `, ${num(s.snr_db)} dB over the noise`}`, 'dBFS: level relative to the receiver\'s full scale, closer to 0 is stronger.');
+    add('Frames received', `${s.frames}${s.frame == null ? '' : `, last number ${esc(s.frame)}`}, ${span(s.age)} ago`, 'A sonde sends one numbered data frame per second.');
+    if (s.sats != null) add('GNSS satellites', esc(s.sats), 'Positioning satellites (GPS and similar) the sonde is using. Below 4 it has no reliable position.');
     if (s.battery != null) add('Battery', num(s.battery, 1, ' V'));
-    if (s.burst_timer != null) add('Shuts down in', span(s.burst_timer));
-    if (s.tx_freq != null) add('Set to', mhz(s.tx_freq) + ' MHz');
+    if (s.burst_timer != null) add('Switches off in', span(s.burst_timer), 'Timer set in the sonde: it stops transmitting when it runs out.');
+    if (s.tx_freq != null) add('Frequency set in it', mhz(s.tx_freq) + ' MHz');
     if (s.firmware != null) add('Firmware', esc(s.firmware));
-    if (s.xdata) add('Extra sensor', esc(s.xdata));
+    if (s.xdata) add('Extra sensor', esc(s.xdata), 'Raw data of an additional instrument, for example an ozone sensor, as hexadecimal.');
     if (s.encrypted) add('Note', 'encrypted: no position or measurements');
     const l = s.landing, link = `https://www.openstreetmap.org/?mlat=${+s.lat}&mlon=${+s.lon}#map=14/${+s.lat}/${+s.lon}`;
-    const est = l ? `<div class="est"><b>Estimated landing</b>${l.if_now ? ' if it burst now' : ''}: ${pt(l)}, in ${span(l.in_s)}` +
+    const est = l ? `<div class="est"><b>Estimated landing</b> ${tip('A simple fall through the wind measured during the climb: no weather forecast and no terrain. Use it to know roughly where to look.')}${l.if_now ? ' if it burst now' : ''}: ${pt(l)}, in ${span(l.in_s)}` +
       `<div class="muted">Fall through the wind seen on the way up, ${l.measured ? 'measured' : 'assumed'} ${num(l.sink, 1)} m/s near the ground at ${num(l.ground_alt)} m. ` +
       'It can be off by many kilometres.</div></div>' : '';
-    const file = x => `<a class="btn small" href="${esc(url('api/track/' + encodeURIComponent(s.serial) + '.' + x))}" download>${x.toUpperCase()}</a>`;
+    const FILE = {csv: 'Table of every point, with units in the header', gpx: 'Track for GPS devices and map programs', kml: 'Track in 3D for Google Earth'};
+    const file = x => `<a class="btn small" title="${FILE[x]}" href="${esc(url('api/track/' + encodeURIComponent(s.serial) + '.' + x))}" download>${x.toUpperCase()}</a>`;
     const html = `<div class="selhead"><b>${esc(s.serial)}</b><span class="muted">${esc(s.subtype || s.type)}</span>${badge(s)}</div>` +
-      `<div class="big"><div><b>${num(s.alt, 0, ' m')}</b><span>altitude</span></div><div><b>${s.rate == null ? '—' : (s.rate > 0 ? '+' : '') + num(s.rate, 1, ' m/s')}</b><span>climb rate</span></div>` +
-      `<div><b>${num(s.temp, 1, ' °C')}</b><span>${s.humidity == null ? 'temperature' : `temp., ${num(s.humidity)} % RH`}</span></div></div>` +
+      `<div class="big"><div><b>${num(s.alt, 0, ' m')}</b><span>altitude ${tip('Height above sea level, from the sonde\'s satellite positioning.')}</span></div>` +
+      `<div><b>${s.rate == null ? '—' : (s.rate > 0 ? '+' : '') + num(s.rate, 1, ' m/s')}</b><span>vertical speed ${tip('Positive going up (about +5 m/s under the balloon), negative falling.')}</span></div>` +
+      `<div><b>${num(s.temp, 1, ' °C')}</b><span>air temperature</span></div></div>` +
       `<div class="kv">${kv.join('')}</div>${est}` +
-      (s.lat == null ? '' : `<div class="row" style="margin-top:8px">${['csv', 'gpx', 'kml'].map(file).join('')}<a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a></div>`);
+      (s.lat == null ? '' : `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${['csv', 'gpx', 'kml'].map(file).join('')}<a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a></div>`);
     if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
   }
 
@@ -237,53 +246,89 @@
     for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(v);
     return out;
   }
-  // Three panels: altitude over time, temperature and humidity over altitude (same vertical axis)
-  let hover = null;
+  // One small graph per quantity, all against time or all against altitude (then altitude goes up, as in a sounding), with one point marked in all of them.
+  // Track point: [t, lat, lon, alt, speed m/s, course, climb m/s, temp, humidity, pressure]
+  const SERIES = [
+    {name: 'Altitude', unit: 'm', dec: 0, get: p => p[3], axis: ['km', 1000]},
+    {name: 'Temperature', unit: '°C', dec: 1, get: p => p[7]},
+    {name: 'Relative humidity', unit: '%', dec: 0, get: p => p[8], range: [0, 100]},
+    {name: 'Air pressure', unit: 'hPa', dec: 1, get: p => p[9]},
+    {name: 'Vertical speed', unit: 'm/s', dec: 1, get: p => p[6]},
+    {name: 'Horizontal speed', unit: 'km/h', dec: 0, get: p => p[4] == null ? null : p[4] * 3.6},
+  ];
+  let hover = null, panels = [];
   function drawProfile() {
-    const [g, w, h] = fit($('prof')), tr = tracks.get(sel) || [];
-    if (tr.length < 2) { g.fillStyle = MUTE; g.fillText(sel ? 'No positions from this sonde yet' : 'No sonde selected', 12, 22); $('profInfo').textContent = ''; return; }
-    const s = sondes.get(sel) || {}, bt = s.burst ? s.burst.t : Infinity;
-    let top = 1; for (const p of tr) top = Math.max(top, p[3]);
-    top *= 1.05;
-    const X0 = 34, Y0 = 20, Y1 = h - 20, gap = 12, pw = (w - X0 - 8 - 2 * gap) / 3, y = a => Y1 - a / top * (Y1 - Y0);
-    const t0 = tr[0][0], t1 = Math.max(tr[tr.length - 1][0], t0 + 60);
-    const range = i => { let a = Infinity, b = -Infinity; for (const p of tr) if (p[i] != null) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); } return a <= b ? [a - 3, b + 3] : null; };
-    const panels = [{name: 'Time, min', get: p => (p[0] - t0) / 60, r: [0, (t1 - t0) / 60]}, {name: 'Temp., °C', get: p => p[7], r: range(7)}, {name: 'Humidity, %', get: p => p[8], r: range(8) && [0, 100]}];
-    g.textAlign = 'right';
-    for (const a of ticks(0, top, 5)) {
-      g.strokeStyle = GRID; g.beginPath(); g.moveTo(X0, y(a)); g.lineTo(w - 8, y(a)); g.stroke();
-      g.fillStyle = MUTE; g.fillText(top > 3000 ? a / 1000 : Math.round(a), X0 - 5, y(a) + 4);
+    const cv = $('prof'), tr = tracks.get(sel) || [], byAlt = against === 'alt', list = byAlt ? SERIES.slice(1) : SERIES;
+    for (const b of $('against').children) { b.classList.toggle('on', b.dataset.x === against); b.setAttribute('aria-pressed', b.dataset.x === against); }
+    const cols = Math.max(1, Math.min(3, Math.floor(cv.parentElement.clientWidth / 270))), rows = Math.ceil(list.length / cols), PH = byAlt ? 190 : 140;
+    cv.parentElement.style.height = rows * PH + 'px';
+    const [g, w] = fit(cv);
+    panels = [];
+    if (tr.length < 2) {
+      g.fillStyle = MUTE; g.fillText(sel ? 'No positions from this sonde yet' : 'No sonde selected', 12, 22);
+      $('profInfo').textContent = ''; $('readout').textContent = ''; return;
     }
-    g.textAlign = 'left'; g.fillText(top > 3000 ? 'km' : 'm', 6, 13);
-    const near = hover && hover.x > X0 ? pick(hover) : null;
-    function pick(at) {
-      const k = Math.min(2, Math.floor((at.x - X0) / (pw + gap)));
-      const d = k === 0 ? p => Math.abs(p[0] - (t0 + (at.x - X0) / pw * (t1 - t0))) : p => Math.abs(y(p[3]) - at.y);
-      return tr.reduce((a, b) => d(b) < d(a) ? b : a);
-    }
-    panels.forEach((c, i) => {
-      const x0 = X0 + i * (pw + gap);
-      g.fillStyle = MUTE; g.textAlign = 'left'; g.fillText(c.name, x0 + 2, 13);
-      g.strokeStyle = '#2a3441'; g.strokeRect(x0, Y0, pw, Y1 - Y0);
-      if (!c.r) { g.fillText('not received', x0 + 8, Y0 + 18); return; }
-      const x = v => x0 + (v - c.r[0]) / (c.r[1] - c.r[0]) * pw;
-      g.textAlign = 'center';
-      for (const v of ticks(c.r[0], c.r[1], Math.max(2, Math.floor(pw / 38)))) {
-        g.strokeStyle = GRID; g.beginPath(); g.moveTo(x(v), Y0); g.lineTo(x(v), Y1); g.stroke();
-        if (x(v) > x0 + 6 && x(v) < x0 + pw - 6) { g.fillStyle = MUTE; g.fillText(+v.toFixed(2), x(v), h - 6); }
+    const s = sondes.get(sel) || {}, bt = s.burst ? s.burst.t : Infinity, t0 = tr[0][0], minutes = p => (p[0] - t0) / 60;
+    const extent = get => { let a = Infinity, b = -Infinity; for (const p of tr) { const v = get(p); if (v != null) { a = Math.min(a, v); b = Math.max(b, v); } } return a <= b ? [a, b] : null; };
+    const pad = e => e && (d => [e[0] - d, e[1] + d])(Math.max((e[1] - e[0]) * 0.08, 1));
+    const tMax = Math.max(minutes(tr[tr.length - 1]), 1), aMax = Math.max(extent(p => p[3])[1], 1) * 1.05, pw = w / cols;
+    const short = v => Math.abs(v) >= 10000 ? +(v / 1000).toFixed(1) + 'k' : +v.toFixed(2);
+    const mark = hover ? hover.point : null;
+    list.forEach((c, i) => {
+      const x0 = (i % cols) * pw + 40, x1 = (i % cols + 1) * pw - 10, y0 = Math.floor(i / cols) * PH + 20, y1 = y0 + PH - 40;
+      const r = c.range || pad(extent(c.get));
+      g.fillStyle = '#e6ebf2'; g.textAlign = 'left'; g.fillText(`${c.name} (${c.unit})`, x0 - 34, y0 - 7);
+      g.strokeStyle = '#2a3441'; g.lineWidth = 1; g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      if (!r) { g.fillStyle = MUTE; g.fillText('not received from this sonde', x0 + 8, y0 + 18); return; }
+      const xr = byAlt ? r : [0, tMax], yr = byAlt ? [0, aMax] : r;
+      const xv = byAlt ? c.get : minutes, yv = byAlt ? p => p[3] : c.get;
+      const x = v => x0 + (v - xr[0]) / (xr[1] - xr[0]) * (x1 - x0), y = v => y1 - (v - yr[0]) / (yr[1] - yr[0]) * (y1 - y0);
+      const km = byAlt || c.axis, scale = km && (byAlt ? aMax : r[1]) > 3000 ? 1000 : 1;
+      g.textAlign = 'right';
+      for (const v of ticks(yr[0], yr[1], 4)) {
+        g.strokeStyle = GRID; g.beginPath(); g.moveTo(x0, y(v)); g.lineTo(x1, y(v)); g.stroke();
+        g.fillStyle = MUTE; g.fillText(km ? +(v / scale).toFixed(2) : short(v), x0 - 4, y(v) + 4);
       }
+      g.textAlign = 'center';
+      for (const v of ticks(xr[0], xr[1], Math.max(2, Math.floor((x1 - x0) / 55)))) {
+        g.strokeStyle = GRID; g.beginPath(); g.moveTo(x(v), y0); g.lineTo(x(v), y1); g.stroke();
+        if (x(v) > x0 + 8 && x(v) < x1 - 32) { g.fillStyle = MUTE; g.fillText(short(v), x(v), y1 + 13); }
+      }
+      g.textAlign = 'right'; g.fillStyle = MUTE; g.fillText(byAlt ? c.unit : 'min', x1, y1 + 13);
+      if (byAlt) { g.textAlign = 'left'; g.fillText(scale > 1 ? 'alt. km' : 'alt. m', x0 + 4, y0 + 12); }
+      else if (km && scale > 1) { g.textAlign = 'left'; g.fillText('km', x0 + 4, y0 + 12); }
+      g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
       for (const [part, color] of [[tr.filter(p => p[0] >= bt), DOWN], [tr.filter(p => p[0] <= bt), UP]]) {
         g.strokeStyle = color; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
         let pen = false;
-        for (const p of part) { const v = c.get(p); if (v == null) continue; pen ? g.lineTo(x(v), y(p[3])) : g.moveTo(x(v), y(p[3])); pen = true; }
-        g.stroke(); g.lineWidth = 1;
+        for (const p of part) { const v = c.get(p); if (v == null) { pen = false; continue; } pen ? g.lineTo(x(xv(p)), y(yv(p))) : g.moveTo(x(xv(p)), y(yv(p))); pen = true; }
+        g.stroke();
       }
-      if (near && c.get(near) != null) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x(c.get(near)), y(near[3]), 3.5, 0, 7); g.fill(); }
+      g.restore();
+      if (mark && c.get(mark) != null) {
+        g.strokeStyle = '#ffffff55'; g.lineWidth = 1; g.beginPath();
+        if (byAlt) { g.moveTo(x0, y(mark[3])); g.lineTo(x1, y(mark[3])); } else { g.moveTo(x(minutes(mark)), y0); g.lineTo(x(minutes(mark)), y1); }
+        g.stroke();
+        g.fillStyle = '#fff'; g.beginPath(); g.arc(x(xv(mark)), y(yv(mark)), 3.5, 0, 7); g.fill();
+      }
+      panels.push({x0, x1, y0, y1, c, x, y, xv, yv});
     });
-    $('profInfo').textContent = near ? `${utc(near[0])} UTC · ${num(near[3])} m · ${num(near[7], 1, ' °C')} · ${num(near[8], 0, ' %')}` : 'blue ascent, orange descent';
+    readout(mark || tr[tr.length - 1], !mark);
   }
-  $('prof').onpointermove = e => { hover = {x: e.offsetX, y: e.offsetY}; drawProfile(); };
-  $('prof').onpointerleave = () => { hover = null; drawProfile(); };
+  function readout(p, latest) {
+    $('profInfo').textContent = `${latest ? 'latest' : 'marked'}: ${utc(p[0])} UTC`;
+    const html = SERIES.map(c => `<span>${c.name} <b>${num(c.get(p), c.dec, ' ' + c.unit)}</b></span>`).join('');
+    if ($('readout').dataset.html !== html) $('readout').innerHTML = $('readout').dataset.html = html;
+  }
+  function pointAt(e) {
+    const q = panels.find(q => e.offsetX >= q.x0 - 6 && e.offsetX <= q.x1 + 6 && e.offsetY >= q.y0 - 6 && e.offsetY <= q.y1 + 6);
+    if (!q) return hover;                                            // keep the last point between graphs
+    const d = p => q.c.get(p) == null ? Infinity : (q.x(q.xv(p)) - e.offsetX) ** 2 + (q.y(q.yv(p)) - e.offsetY) ** 2;
+    return {point: (tracks.get(sel) || []).reduce((a, b) => d(b) < d(a) ? b : a)};
+  }
+  $('prof').onpointermove = $('prof').onpointerdown = e => { hover = pointAt(e); drawProfile(); };
+  $('prof').onpointerleave = e => { if (e.pointerType === 'mouse') { hover = null; drawProfile(); } };
+  $('against').onclick = e => { const b = e.target.closest('[data-x]'); if (b) { against = b.dataset.x; save('sonde.against', against); hover = null; drawProfile(); } };
 
   let spec = null, floor = -110, ceil = -60, cursor = null;
   const PAD = 18;

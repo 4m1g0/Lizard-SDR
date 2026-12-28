@@ -41,7 +41,9 @@ CREATE TABLE IF NOT EXISTS tx (
     stt_status TEXT NOT NULL DEFAULT 'pending',
     stt_reason TEXT NOT NULL DEFAULT '',
     stt_ms INTEGER,
-    extra TEXT NOT NULL DEFAULT ''      -- JSON (TETRA: group, talker, channel, call_id)
+    extra TEXT NOT NULL DEFAULT '',     -- JSON (TETRA: group, talker, channel, call_id)
+    kept INTEGER NOT NULL DEFAULT 0,    -- favourite (★): never removed by the retention
+    age_from REAL                       -- when its age starts to count if not at t_end (see _migrate, set_kept)
 );
 CREATE INDEX IF NOT EXISTS tx_t ON tx(t_start);
 CREATE INDEX IF NOT EXISTS tx_freq ON tx(freq_hz, t_start);
@@ -52,7 +54,7 @@ CREATE INDEX IF NOT EXISTS tx_source ON tx(source, t_start);
 
 COLS = ("id", "t_start", "t_end", "day", "freq_hz", "mode", "label", "source", "receiver", "duration_s", "snr_db", "level_db",
         "ctcss_hz", "rate", "path", "bytes", "text", "confidence", "no_speech", "language", "stt_status", "stt_reason",
-        "stt_ms", "extra")
+        "stt_ms", "extra", "kept")
 STT_STATES = ("pending", "done", "filtered", "no_speech", "disabled", "unavailable", "dropped", "error")
 
 
@@ -148,7 +150,8 @@ XJ = "(CASE WHEN json_valid(extra) THEN extra ELSE '{}' END)"
 
 
 class LogStore:
-    def __init__(self, base: Path | str, db_name: str = "scanner.sqlite") -> None:
+    def __init__(self, base: Path | str, db_name: str = "scanner.sqlite", clock=time.time) -> None:
+        self.clock = clock
         self.base = Path(base)
         self.base.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -159,6 +162,17 @@ class LogStore:
             self.db.execute("PRAGMA synchronous=NORMAL")
             self.db.executescript(SCHEMA)
             self.db.commit()
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """A log made before favourites: what is already recorded starts to age now, so nothing vanishes at the first start."""
+        if "kept" in {r[1] for r in self.db.execute("PRAGMA table_info(tx)")}:
+            return
+        self.db.execute("BEGIN")                               # all or nothing: a new column without its ages would expire at once
+        self.db.execute("ALTER TABLE tx ADD COLUMN kept INTEGER NOT NULL DEFAULT 0")
+        self.db.execute("ALTER TABLE tx ADD COLUMN age_from REAL")
+        self.db.execute("UPDATE tx SET age_from = ?", (self.clock(),))
+        self.db.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -221,6 +235,14 @@ class LogStore:
             self.db.execute("UPDATE tx SET stt_status=?, stt_reason=? WHERE id=?", (status, reason, tid))
             self.db.commit()
 
+    def set_kept(self, tid: int, kept: bool) -> dict | None:
+        """A favourite that stops being one starts to age again: removing the ★ never deletes on the spot."""
+        with self._lock:
+            self.db.execute("UPDATE tx SET age_from = CASE WHEN kept = 1 AND ? = 0 THEN ? ELSE age_from END, kept = ? WHERE id = ?",
+                            (int(kept), self.clock(), int(kept), tid))
+            self.db.commit()
+            return self.get(tid)
+
     # ---- read
     @staticmethod
     def _row(r: sqlite3.Row) -> dict:
@@ -278,6 +300,8 @@ class LogStore:
             w.append(f"json_extract({XJ}, '$.channel') = ?"); a.append(str(flt["channel"]))
         if flt.get("group") not in (None, ""):                 # TETRA talkgroup (GSSI)
             w.append(f"CAST(json_extract({XJ}, '$.group') AS TEXT) = ?"); a.append(str(flt["group"]))
+        if str(flt.get("kept", "")) in ("0", "1"):
+            w.append("kept = ?"); a.append(int(flt["kept"]))
         if flt.get("status"):
             w.append("stt_status = ?"); a.append(str(flt["status"]))
         if str(flt.get("with_text", "")).lower() in ("1", "true", "yes"):
@@ -362,29 +386,28 @@ class LogStore:
                     pass
 
     def purge(self, days: float = 0, max_bytes: float = 0, now: float | None = None) -> int:
-        """Retention: remove rows (and files) older than ``days`` and, oldest first, until the audio fits in ``max_bytes``
-        (0 = no limit).  Returns the number of rows removed."""
-        now = time.time() if now is None else now
+        """Retention of what is not a favourite: remove rows (and files) whose age passes ``days`` (may be a fraction) and, oldest first,
+        until their audio fits in ``max_bytes`` (0 = no limit).  Returns the number of rows removed."""
+        now = self.clock() if now is None else now
         removed = 0
         if days and days > 0:
-            removed += self.delete(ids=[r["id"] for r in self._older(now - days * 86400)])
+            with self._lock:
+                ids = [r[0] for r in self.db.execute("SELECT id FROM tx WHERE kept = 0 AND COALESCE(age_from, t_end) < ?", (now - days * 86400,))]
+                if ids:
+                    removed += self.delete(ids=ids)
         if max_bytes and max_bytes > 0:
             with self._lock:
-                total = self.db.execute("SELECT COALESCE(SUM(bytes),0) FROM tx").fetchone()[0]
+                total = self.db.execute("SELECT COALESCE(SUM(bytes),0) FROM tx WHERE kept = 0").fetchone()[0]
                 ids = []
                 if total > max_bytes:
-                    for r in self.db.execute("SELECT id, bytes FROM tx ORDER BY t_start ASC").fetchall():
+                    for r in self.db.execute("SELECT id, bytes FROM tx WHERE kept = 0 ORDER BY t_start ASC").fetchall():
                         if total <= max_bytes:
                             break
                         total -= r["bytes"]
                         ids.append(r["id"])
-            if ids:
-                removed += self.delete(ids=ids)
+                if ids:
+                    removed += self.delete(ids=ids)
         return removed
-
-    def _older(self, t: float) -> list[dict]:
-        with self._lock:
-            return [{"id": r[0]} for r in self.db.execute("SELECT id FROM tx WHERE t_start < ?", (t,)).fetchall()]
 
     # ---- export
     EXPORT_COLS = ("time", "freq_hz", "mode", "label", "duration_s", "snr_db", "ctcss_hz", "source", "language", "confidence",

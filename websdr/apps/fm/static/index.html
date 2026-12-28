@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>FM Radio · WebSDR</title>
 <link rel="stylesheet" href="static/fm.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -61,14 +63,16 @@
   </div>
 
   <div class="group">
-    <div class="lbl">Squelch <span id="sqv" class="num">off</span></div>
+    <div class="lbl" data-i="Silences the audio while the signal is weaker than this level.">Squelch <span id="sqv" class="num">off</span></div>
     <input type="range" id="sq" min="-120" max="-10" step="1" value="-120" title="Mutes the audio below this level">
   </div>
 
-  <div class="group">
-    <div class="lbl">De-emphasis</div>
-    <select id="deemph"><option value="50">50 µs (Europe)</option><option value="75">75 µs (Americas)</option><option value="0">None</option></select>
-  </div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+      <div class="lbl" data-i="Treble correction of broadcast FM: 50 µs in Europe, 75 µs in the Americas.">De-emphasis</div>
+      <select id="deemph"><option value="50">50 µs (Europe)</option><option value="75">75 µs (Americas)</option><option value="0">None</option></select>
+    </div>
+  </div></details>
 
   <div class="conn"><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
@@ -105,6 +109,7 @@
       <button class="btn small" id="rwFwd" title="Go forward 10 s">10 s ⏩</button>
       <span id="rwPos" class="rwpos num">LIVE</span>
       <canvas id="scrub" title="Recorded time: click or drag to seek"></canvas>
+      <button class="btn primary save" id="rwSave" title="Save what was received: the selected stretch of the time line, or the last 30 s">💾 Save recording…</button>
       <button class="btn live on" id="rwLive" title="Return to the live signal">● LIVE</button>
     </div>
     <div class="rwrow">
@@ -115,7 +120,6 @@
       <button class="btn small" id="rwLoop" title="Loop the selected range while playing">⟲ Loop</button>
       <span id="rwSel" class="rwsel muted">no selection</span>
       <button class="btn small" id="rwSelClr" title="Clear the selection">✕</button>
-      <button class="btn small primary" id="rwSave" title="Save IQ or audio of the selection">💾 Save…</button>
       <span class="grow"></span>
       <button class="btn small" id="zoomOut" title="Show more time (Ctrl + wheel)">−</button>
       <span id="rwWin" class="muted num">—</span>
@@ -177,6 +181,7 @@
   </aside>
 </div>
 
+<script src="../static/ui.js"></script>
 <script src="static/fm.js"></script>
 <script src="static/rewind.js"></script>
 </body>

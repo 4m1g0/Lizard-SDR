@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>Radiosondes · WebSDR</title>
 <link rel="stylesheet" href="../static/map.css">
 <link rel="stylesheet" href="static/sonde.css">
+<link rel="stylesheet" href="../static/ui.css">
 </head>
 <body>
 <header class="tool">
@@ -30,26 +32,28 @@
     <label class="tl" title="Try the decoders on every plausible carrier of the captured band"><input type="checkbox" id="autoOn" checked> automatic</label>
   </div>
   <div class="group">
-    <div class="lbl">Gain</div>
-    <span class="row"><label class="tl"><input type="checkbox" id="gainAuto" checked> auto</label>
-      <input type="range" id="gain" min="0" max="49.6" step="0.1" value="40" disabled aria-label="Gain"><b id="gainV" class="num">auto</b></span>
-  </div>
-  <div class="group">
-    <div class="lbl">ppm</div>
-    <input id="ppm" type="number" value="0" step="1" min="-200" max="200" aria-label="Frequency correction" title="Frequency correction of the receiver">
-  </div>
-  <div class="group">
     <div class="lbl">Receiver position</div>
     <div class="row">
       <input id="homeLat" type="text" inputmode="decimal" size="8" placeholder="lat" aria-label="Latitude">
       <input id="homeLon" type="text" inputmode="decimal" size="8" placeholder="lon" aria-label="Longitude">
       <input id="homeAlt" type="text" inputmode="decimal" size="5" placeholder="alt m" aria-label="Altitude of the antenna in metres">
       <button class="btn small" id="homeSet" title="Apply the typed position">Set</button>
-      <button class="btn small" id="homeGeo" title="Use the browser geolocation">Use my location</button>
+      <button class="btn small primary" id="homeGeo" title="Use the browser geolocation">Use my location</button>
       <button class="btn small" id="homePick" title="Click a point on the map to set the position">Pick on map</button>
       <button class="btn small" id="homeClear" title="No position: no distance, bearing and elevation">Clear</button>
     </div>
   </div>
+  <details class="moreopts"><summary>More options</summary><div class="morebox">
+    <div class="group">
+    <div class="lbl">Gain</div>
+    <span class="row"><label class="tl"><input type="checkbox" id="gainAuto" checked> auto</label>
+      <input type="range" id="gain" min="0" max="49.6" step="0.1" value="40" disabled aria-label="Gain"><b id="gainV" class="num">auto</b></span>
+  </div>
+    <div class="group">
+    <div class="lbl" data-i="Frequency correction of the receiver, in parts per million.">ppm</div>
+    <input id="ppm" type="number" value="0" step="1" min="-200" max="200" aria-label="Frequency correction" title="Frequency correction of the receiver">
+  </div>
+  </div></details>
   <div class="conn"><span id="devTag" class="tag"></span><span class="dot" id="dot"></span><span id="connText">Connecting…</span></div>
 </header>
 <div id="errBox" class="banner err hidden"><span id="errText"></span> <button class="btn small hidden" id="resumeBtn">Start again</button></div>
@@ -67,6 +71,15 @@
     </div>
     <div class="legend"><span><i class="up"></i>ascent</span><span><i class="down"></i>descent</span><span><i class="est"></i>estimated descent</span>
       <span>✕ burst</span><span>◇ estimated landing</span></div>
+    <div class="card" id="graphs">
+      <h3>Flight graphs <span class="muted" id="profInfo"></span>
+        <span class="seg" id="against" role="group" aria-label="Horizontal axis of the graphs">
+          <button class="btn small" data-x="time" title="Each value against the minutes since the first position">Against time</button>
+          <button class="btn small" data-x="alt" title="Each value against the altitude, which goes up the graph as in a weather sounding">Against altitude</button></span></h3>
+      <div class="profwrap"><canvas id="prof"></canvas></div>
+      <div id="readout" class="readout" aria-live="off"></div>
+      <div class="muted">Point or touch a graph to read it. Blue: going up. Orange: coming down.</div>
+    </div>
     <div class="card">
       <h3>Spectrum <span class="muted" id="specInfo">click a signal to follow it</span></h3>
       <div class="specwrap"><canvas id="spec"></canvas></div>
@@ -84,10 +97,6 @@
       <div id="list" class="list"></div>
     </div>
     <div class="card" id="detail"></div>
-    <div class="card">
-      <h3>Profile <span class="muted" id="profInfo"></span></h3>
-      <div class="profwrap"><canvas id="prof"></canvas></div>
-    </div>
     <details class="card help">
       <summary>About radiosondes</summary>
       <p>Weather services launch balloons, usually shortly before 00 and 12 UTC. They climb at about 5 m/s to 25-35 km, burst and fall under a small parachute. In flight they can be heard hundreds of kilometres away; on the ground only from very near.</p>
@@ -99,6 +108,7 @@
   </aside>
 </div>
 <script src="../static/map.js"></script>
+<script src="../static/ui.js"></script>
 <script src="static/sonde.js"></script>
 </body>
 </html>

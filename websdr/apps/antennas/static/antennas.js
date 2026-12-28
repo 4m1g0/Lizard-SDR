@@ -43,13 +43,17 @@ $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'
 /* ---------------------------------------------------------------- designer */
 const typeOf = (id) => INFO.types.find((t) => t.id === id);
 
+const RARE = new Set(['d_mm', 'vf', 'material', 'trim']);
 function buildParams() {
   const t = typeOf($('dType').value), mine = P[t.id] = P[t.id] || {};
-  $('dParams').innerHTML = Object.entries(t.params).map(([k, s]) => {
-    const v = mine[k];
-    if (s.kind === 'choice') return `<label data-k="${k}" title="${esc(s.help)}">${esc(s.label)} <select data-p="${k}">${s.options.map((o) => opt(o, o, (v ?? s.default) === o)).join('')}</select></label>`;
-    return `<label data-k="${k}" title="${esc(s.help)}">${esc(s.label)} <span class="inl"><input data-p="${k}" type="number" min="${s.min}" max="${s.max}" step="${s.kind === 'int' ? 1 : 'any'}" value="${v ?? ''}" placeholder="${s.default ?? 'auto'}">${s.unit ? ' ' + esc(s.unit) : ''}</span></label>`;
-  }).join('');
+  const open = $('dParams').querySelector('details')?.open, field = ([k, s]) => {
+    const v = mine[k], name = `<span>${esc(s.label)}${s.help ? ' ' + tip(s.help) : ''}</span>`;
+    if (s.kind === 'choice') return `<label data-k="${k}" title="${esc(s.help)}">${name} <select data-p="${k}">${s.options.map((o) => opt(o, o, (v ?? s.default) === o)).join('')}</select></label>`;
+    return `<label data-k="${k}" title="${esc(s.help)}">${name} <span class="inl"><input data-p="${k}" type="number" min="${s.min}" max="${s.max}" step="${s.kind === 'int' ? 1 : 'any'}" value="${v ?? ''}" placeholder="${s.default ?? 'auto'}">${s.unit ? ' ' + esc(s.unit) : ''}</span></label>`;
+  };
+  const all = Object.entries(t.params), rare = all.filter(([k]) => RARE.has(k));       // wire and material: the usual values suit almost everybody
+  $('dParams').innerHTML = all.filter(([k]) => !RARE.has(k)).map(field).join('') +
+    (rare.length ? `<details${open || rare.some(([k]) => mine[k] != null && k !== 'trim') ? ' open' : ''}><summary>More options</summary>${rare.map(field).join('')}</details>` : '');
   $('dTune').classList.toggle('hidden', !t.tune);
   relevant();
 }
