@@ -9,7 +9,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from websdr import cli
+from websdr import cli, server
 from websdr.apps.base import SdrApp
 from websdr.device import DeviceError, DeviceManager, RtlTcpDevice, SyntheticDevice
 from websdr.server import create_shell
@@ -260,9 +260,20 @@ def test_shell_api_and_mounting():
         assert (await r.json())["active"] is False
         assert (await (await c.get("/api/device")).json())["owner"] is None
         assert (await c.get("/")).status in (200, 503)
+        assert (await (await c.get("/favicon.ico")).read())[:4] == b"\0\0\1\0"
         await c.close()
         assert a.shut and b.shut                              # graceful shutdown hook
     run(go())
+
+
+def test_every_page_has_the_name_and_the_icon():
+    static = server.STATIC_DIR
+    pages = [static / "index.html", *static.parent.glob("apps/*/static/index.html")]
+    assert len(pages) > 10
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        icon = "static/favicon.svg" if page.parent == static else "../static/favicon.svg"
+        assert "Lizard SDR</title>" in html and f'<link rel="icon" type="image/svg+xml" href="{icon}">' in html, page
 
 
 def test_shell_token_enforced_once_with_cookie():

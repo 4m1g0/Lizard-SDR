@@ -97,6 +97,10 @@ def _devices(manager) -> dict:
             "free": sum(1 for d in devs if d["state"] == "free" and not d["reserved"])}
 
 
+async def favicon(request: web.Request):
+    return web.FileResponse(STATIC_DIR / "favicon.ico")
+
+
 async def index(request: web.Request):
     f = STATIC_DIR / "index.html"
     if not f.exists():
@@ -562,6 +566,7 @@ def create_shell(apps, manager, token: str | None = None, instances: int = EXTRA
     shell[MANAGER_KEY] = manager
     shell[TOKEN_KEY] = token or ""
     shell.router.add_get("/", index)
+    shell.router.add_get("/favicon.ico", favicon)          # browsers without SVG icons ask for this one
     shell.router.add_get("/api/apps", api_apps)
     shell.router.add_post("/api/apps/{id}/activate", api_activate)
     shell.router.add_post("/api/apps/{id}/deactivate", api_deactivate)
