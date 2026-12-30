@@ -28,7 +28,7 @@ real passes for your position and marks the usable ones. The ISS (51.6°) is vis
 
 1. **Position.** Type latitude/longitude/altitude or press *Use my location* (the browser asks; this needs `localhost`
    or HTTPS). There is **no default**. The position is stored in the browser (`localStorage`) and sent only to this
-   WebSDR server (kept in memory, never written to disk, never put in image metadata, never sent to CelesTrak).
+   Lizard SDR server (kept in memory, never written to disk, never put in image metadata, never sent to CelesTrak).
 2. **Orbital data.** The app downloads element sets from CelesTrak (see below); *Update* refreshes by hand, *Paste / file…*
    takes 2-line/3-line TLEs or CelesTrak JSON when you are offline.
 3. **Passes.** The table lists the next 48 h: satellite, AOS/LOS (local time), duration, maximum elevation, frequency

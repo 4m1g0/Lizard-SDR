@@ -242,7 +242,7 @@ class Toolbox:
     async def drop(self, app_id: str) -> None:
         h = self.holds.get(app_id)
         if h is not None:
-            await h.end("stopped from the WebSDR page")
+            await h.end("stopped from the Lizard SDR page")
 
     async def close(self, why: str = "MCP was switched off") -> None:
         for h in list(self.holds.values()):
@@ -254,7 +254,7 @@ class Toolbox:
         id = base if n == 1 else f"{base}-{n}"
         app = self.apps.get(id)
         if app is None:
-            raise ToolError(f"{id} is not available in this WebSDR")
+            raise ToolError(f"{id} is not available in this Lizard SDR")
         return app
 
     def _hold(self, base: str, a: dict, starter: str) -> Hold:
@@ -351,7 +351,7 @@ class Toolbox:
         """The common part of every "wait for" tool.  ``fetch(since)``: items after the cursor; ``newest()``: the cursor now."""
         since = int(a.get("since", h.cursor))
         if since > newest():
-            raise ToolError(f"cursor {since} is ahead of {newest()}: it is from before a restart of WebSDR. Listen again.")
+            raise ToolError(f"cursor {since} is ahead of {newest()}: it is from before a restart of Lizard SDR. Listen again.")
         count, wait = int(a.get("count") or 1), float(a.get("timeout_s", 30.0))
         t0, seen, good, bad = time.monotonic(), None, [], []
         h.busy += 1
@@ -754,7 +754,7 @@ class Toolbox:
     async def _sweep(self, a, lo, hi, sec, progress):
         app = self.apps.get("sweep")
         if app is None:
-            raise ToolError("the spectrum analyzer is not available in this WebSDR")
+            raise ToolError("the spectrum analyzer is not available in this Lizard SDR")
         running = bool(app.status().get("running"))
         before = (dict(app.rng), dict(app.sw), app._paused)
         h = None

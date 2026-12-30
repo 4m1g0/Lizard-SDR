@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR shell: tabs (one per app / receiver instance), split view, receivers panel, audio mixer, kept-alive iframes.
+/* Lizard SDR shell: tabs (one per app / receiver instance), split view, receivers panel, audio mixer, kept-alive iframes.
    The state arrives through one socket (api/ws, only when something changes); see docs/receivers.md. */
 
 const $ = (id) => document.getElementById(id);

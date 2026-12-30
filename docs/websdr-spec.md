@@ -1,18 +1,18 @@
-# WebSDR platform: contract between modules
+# Lizard SDR platform: contract between modules
 
 Goal: a multi-app web SDR. One RTL-SDR dongle, one active app at a time, a top menu to switch apps.
-Apps now: **FM** (WFM/NFM/AM listening with spectrum + waterfall) and **TETRA** (what exists in `tetra_sdr`).
+Apps now: **FM** (WFM/NFM/AM listening with spectrum + waterfall).
 More apps will be added later, so everything app-specific lives behind the `SdrApp` interface.
 
-Package `websdr` (new). `tetra_sdr` stays as the TETRA decoding library and keeps its own CLI (`tetra-sdr`).
+Package `websdr` (new).
 Python >= 3.10, deps: numpy, scipy, aiohttp. No other runtime deps. Code/comments/log strings in English, UI text in English.
 
 ## Ownership (do not edit files you do not own)
 | Owner | Files |
 |---|---|
-| platform | `websdr/__init__.py`, `websdr/device.py`, `websdr/apps/__init__.py`, `websdr/apps/base.py`, `websdr/server.py`, `websdr/cli.py`, `websdr/apps/tetra/*.py`, minimal mount-friendliness edits in `tetra_sdr/web/server.py`, `pyproject.toml`, `README.md`, `tests/test_websdr_platform.py` |
+| platform | `websdr/__init__.py`, `websdr/device.py`, `websdr/apps/__init__.py`, `websdr/apps/base.py`, `websdr/server.py`, `websdr/cli.py`, `pyproject.toml`, `README.md`, `tests/test_websdr_platform.py` |
 | fm | `websdr/apps/fm/__init__.py`, `websdr/apps/fm/dsp.py`, `websdr/apps/fm/app.py`, `tests/test_fm.py` |
-| ui | `websdr/static/*` (shell), `websdr/apps/fm/static/*`, `tetra_sdr/web/static/*` (relative URLs + start panel) |
+| ui | `websdr/static/*` (shell), `websdr/apps/fm/static/*` |
 
 ## device.py (platform)
 ```python
@@ -64,19 +64,10 @@ class SdrApp:
 * `GET /api/device` -> `manager.info()`
 * `POST /mcp` -> MCP server for AI assistants (`websdr/mcp/`, `docs/mcp.md`); `GET/POST /api/mcp` -> state and switch of its panel
 * each app mounted with `app.add_subapp("/<id>/", app.subapp())`
-* token auth as in tetra_sdr/web/server.py (query `?token=` or cookie `tetra_token`), enforced in ONE middleware on the shell;
+* token auth (query `?token=` or cookie `websdr_token`), enforced in ONE middleware on the shell;
   sub-apps must not do their own token check when mounted. Refuse non-loopback host without token (generate + print URL).
-CLI (`websdr/cli.py`): `websdr [serve] [--host 127.0.0.1] [--port 8080] [--token T] [--demo] [-d DEVICE] [--open-app fm|tetra]`;
-`--demo` => `SyntheticDevice` for FM and the TETRA `DemoSource`. Entry point `websdr = websdr.cli:main`.
-
-## TETRA app (platform): `websdr/apps/tetra/app.py`
-`TetraApp(SdrApp)`, id `tetra`, wraps `tetra_sdr.web` (Hub, RadioWorker, create_app). `subapp()` returns the existing tetra app
-(token check disabled) plus:
-* `POST /api/start` JSON `{"freq_mhz":400.0,"gain":null,"ppm":0,"demo":false}` -> activate (acquire manager, start RadioWorker or DemoSource), returns status
-* `POST /api/stop`, `GET /api/status` -> `{"running":bool,"freq_mhz":float|null,"source":"rtl|demo|file"}`
-* existing `/`, `/static/*`, `/ws`, `/api/state`, `/api/wav` unchanged. When not running, `/ws` still connects and just
-  serves an empty hub. TETRA keeps spawning its own `rtl_sdr` process, so the manager must have stopped any `rtl_tcp` user first.
-  Its UI must work both standalone (`tetra-sdr web`) and mounted at `/tetra/`: the UI uses **relative URLs** only.
+CLI (`websdr/cli.py`): `websdr [serve] [--host 127.0.0.1] [--port 8080] [--token T] [--demo] [-d DEVICE] [--open-app fm]`;
+`--demo` => `SyntheticDevice` for FM. Entry point `websdr = websdr.cli:main`.
 
 ## FM app (fm): protocol on `GET /fm/ws`
 Server -> client JSON
@@ -113,7 +104,7 @@ phase method: one-sided complex band-pass (300 Hz .. bandwidth) at the dial freq
 stateful across calls (filter states, oscillator phase) so there are no clicks at block boundaries. Signal level = channel power dBFS.
 
 ## FM / shell UI (ui)
-* Shell (`websdr/static`): top bar "WebSDR" + one button per app from `/api/apps` (icon + title, highlight active, "ocupada"
+* Shell (`websdr/static`): top bar "Lizard SDR" + one button per app from `/api/apps` (icon + title, highlight active, "ocupada"
   marker for the app that owns the dongle), device chip (kind/name/owner) refreshed every 2 s, the selected app shown in an
   `<iframe src="/<id>/">` filling the rest of the page (keep iframes alive when switching only if cheap; otherwise reload).
   Remember last app in localStorage. Pass nothing about the token: the cookie is shared (same origin).
@@ -123,8 +114,5 @@ stateful across calls (filter states, oscillator phase) so there are no clicks a
   toggle, dB range sliders/auto, VFO marker with bandwidth shading, frequency axis ticks) above a scrolling waterfall canvas with a
   good colormap (turbo/viridis-like), click or drag on either to tune (snap to step), wheel = fine tune, double click = centre there;
   bookmarks (name+freq+mode, localStorage, click to tune, delete, "add current"); "Activar audio" button (autoplay policy);
-  audio via WebAudio scheduling like tetra_sdr/web/static/app.js (nextTime = max(currentTime+0.12, nextTime), 48 kHz AudioBuffers,
-  stereo supported); connection status with auto-reconnect. Dark theme consistent with the TETRA UI. English.
-* TETRA UI tweaks: all URLs relative (`ws` relative to `location`, `api/wav?...`, `static/app.js` in index.html) so it works at `/` and `/tetra/`;
-  when `GET api/status` says `running:false` show a start panel (frequency MHz input empty (no default frequency), gain, ppm, "Start" button -> POST api/start; no demo button)
-  and a "Stop" button when running.
+  audio via WebAudio scheduling (nextTime = max(currentTime+0.12, nextTime), 48 kHz AudioBuffers,
+  stereo supported); connection status with auto-reconnect. Dark theme. English.

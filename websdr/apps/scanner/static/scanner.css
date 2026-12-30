@@ -1,4 +1,4 @@
-/* Scanner UI. Dark theme shared with the other WebSDR apps. */
+/* Scanner UI. Dark theme shared with the other Lizard SDR apps. */
 :root{
   color-scheme:dark;
   --bg:#0f1318; --panel:#171d25; --panel2:#1e2631; --line:#2a3441; --text:#e6ebf2; --mute:#8b97a8;

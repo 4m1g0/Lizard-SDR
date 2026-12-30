@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · Analyzer — spectrum sweep, sweep waterfall, activity map and signal table. Vanilla JS. */
+/* Lizard SDR · Analyzer — spectrum sweep, sweep waterfall, activity map and signal table. Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

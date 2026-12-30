@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · LoRa — the packets: one list for LoRa and LR-FHSS, and everything about the selected one: what it says (LoRaWAN, Meshtastic or bytes)
+/* Lizard SDR · LoRa — the packets: one list for LoRa and LR-FHSS, and everything about the selected one: what it says (LoRaWAN, Meshtastic or bytes)
    and how it was sent.  The pictures of the chirps are in chirps.js and the ones of the hops in fhss.js.  Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);

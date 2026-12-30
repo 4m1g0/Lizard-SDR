@@ -1,6 +1,6 @@
 """``websdr mcp``: MCP over stdin/stdout for assistants that start their servers as a command.
 
-The protocol is answered here, so the tools are listed even while WebSDR is not running; each call goes to the ``/mcp`` endpoint of
+The protocol is answered here, so the tools are listed even while Lizard SDR is not running; each call goes to the ``/mcp`` endpoint of
 the running server, which has the receivers.
 """
 from __future__ import annotations
@@ -39,11 +39,11 @@ class Remote:
                     raise ToolError(self._refused(r.status, (await r.text())[:300]))
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             if isinstance(e, aiohttp.ClientConnectorError):
-                raise ToolError(f"WebSDR is not running at {self.url}. Start it with `websdr` (`websdr --demo` for synthetic signals "
+                raise ToolError(f"Lizard SDR is not running at {self.url}. Start it with `websdr` (`websdr --demo` for synthetic signals "
                                 "without a radio) and call again.") from None
-            raise ToolError(f"the connection to WebSDR at {self.url} failed: {e or type(e).__name__}") from None
+            raise ToolError(f"the connection to Lizard SDR at {self.url} failed: {e or type(e).__name__}") from None
         if not answer or "result" not in answer:
-            raise ToolError("WebSDR refused the call: " + str(((answer or {}).get("error") or {}).get("message", "no answer")))
+            raise ToolError("Lizard SDR refused the call: " + str(((answer or {}).get("error") or {}).get("message", "no answer")))
         result = answer["result"]
         if result.get("isError"):
             raise ToolError("\n".join(c.get("text", "") for c in result["content"]))
@@ -51,10 +51,10 @@ class Remote:
 
     def _refused(self, status: int, said: str) -> str:
         if status == 401:
-            return f"WebSDR at {self.url} asks for its access token: give it in the WEBSDR_TOKEN environment variable of this MCP server."
+            return f"Lizard SDR at {self.url} asks for its access token: give it in the WEBSDR_TOKEN environment variable of this MCP server."
         if status in (404, 405):
-            return f"the program at {self.url} has no MCP endpoint: it is an older WebSDR (restart it after updating) or something else."
-        return f"WebSDR answered {status}: {said}"
+            return f"the program at {self.url} has no MCP endpoint: it is an older Lizard SDR (restart it after updating) or something else."
+        return f"Lizard SDR answered {status}: {said}"
 
     @staticmethod
     async def _events(r, progress) -> dict | None:

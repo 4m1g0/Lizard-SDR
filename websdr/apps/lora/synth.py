@@ -152,7 +152,7 @@ def demo_meshtastic(k: int, rng) -> bytes:
 
 
 _TEXTS = ["Hello LoRa #{k}", "Demo node #{k} T=21.{d}C", "ping {k}", "sensor-A1 v=3.{d}V n={k}",
-          "WebSDR LoRa test frame {k} / {d}"]
+          "Lizard SDR LoRa test frame {k} / {d}"]
 
 
 class LoraDemo:

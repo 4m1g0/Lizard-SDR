@@ -1,6 +1,6 @@
 # Third-party notices
 
-web-sdr as a whole is distributed under the GNU General Public License v3.0 or later (see `LICENSE`).
+Lizard SDR as a whole is distributed under the GNU General Public License v3.0 or later (see `LICENSE`).
 The projects below inspired or were ported/adapted into parts of this repository; their licenses and credits are kept here.
 Everything under GPL-2.0-or-later or MIT is compatible with distribution under GPL-3.0-or-later.
 

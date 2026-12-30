@@ -1,5 +1,5 @@
 'use strict';
-/* TETRA monitor front-end. Protocol: see docs/web-spec.md */
+/* TETRA monitor front-end. */
 
 const TOKEN = new URLSearchParams(location.search).get('token');
 const WINDOW_S = 300;            // timeline window

@@ -66,7 +66,7 @@ class Endpoint:
     async def post(self, request: web.Request):
         self._guard(request)
         if not self.settings.mcp:
-            raise web.HTTPForbidden(text="MCP is switched off in WebSDR (robot button of the top bar)")
+            raise web.HTTPForbidden(text="MCP is switched off in Lizard SDR (robot button of the top bar)")
         if request.content_type != "application/json":
             raise web.HTTPUnsupportedMediaType(text="application/json expected")
         try:

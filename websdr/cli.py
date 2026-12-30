@@ -44,10 +44,10 @@ def build_parser() -> argparse.ArgumentParser:
                        help="highest sample rate the apps may use, e.g. 1.024M, for a small computer (default: no limit)")
         q.add_argument("--no-scan", action="store_true", help="do not enumerate radios (rtl_test, hackrf_info, iio_info) at startup")
         q.add_argument("--open-app", choices=["fm", "tetra", "lora", "sweep", "adsb", "aprs", "ism", "scanner", "sat", "tx", "ais", "dmr", "sonde", "antennas"], default=None, help="app to open in the browser")
-    m = sub.add_parser("mcp", help="MCP server over stdin/stdout for AI assistants (uses the WebSDR that is running)",
-                       description="Lets an AI assistant such as Claude Code use the receivers of a running WebSDR. Register it once: "
+    m = sub.add_parser("mcp", help="MCP server over stdin/stdout for AI assistants (uses the Lizard SDR that is running)",
+                       description="Lets an AI assistant such as Claude Code use the receivers of a running Lizard SDR. Register it once: "
                                    "claude mcp add --scope user websdr -- websdr mcp")
-    m.add_argument("--url", default=os.environ.get("WEBSDR_URL") or "http://127.0.0.1:8080", help="the running WebSDR (or WEBSDR_URL; default %(default)s)")
+    m.add_argument("--url", default=os.environ.get("WEBSDR_URL") or "http://127.0.0.1:8080", help="the running Lizard SDR (or WEBSDR_URL; default %(default)s)")
     m.add_argument("--token", default=os.environ.get("WEBSDR_TOKEN"), help="its access token; better in WEBSDR_TOKEN, where other users cannot see it")
     return p
 

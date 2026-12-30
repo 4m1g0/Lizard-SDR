@@ -94,7 +94,7 @@ both the licence and the conducted-test confirmation are needed. The legislation
 (CB, FM broadcast, PMR446, ISM/SRD 433/868/915 MHz, 2.4/5.8 GHz, airband, marine) or per 10 MHz block.
 
 ## GNSS L1 simulation: conducted lab test
-The *GNSS L1 simulation* preset of the file player sets 1575.42 MHz, 2.6 MS/s, TX gain 0 dB, amplifier off, loop. WebSDR does **not**
+The *GNSS L1 simulation* preset of the file player sets 1575.42 MHz, 2.6 MS/s, TX gain 0 dB, amplifier off, loop. Lizard SDR does **not**
 generate GNSS signals and does not bundle a simulator: generate the file with an external simulator, for example
 [gps-sdr-sim](https://github.com/osqzss/gps-sdr-sim) (`gps-sdr-sim -e <brdc file> -l <lat,lon,alt> -s 2600000 -b 8 -o gpssim.bin`),
 upload it or give its path, and use it **only into a cable**:

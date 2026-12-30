@@ -1,4 +1,4 @@
-"""WebSDR: a multi-app web interface for one RTL-SDR dongle (FM listening, TETRA decoding, ...)."""
+"""Lizard SDR: a multi-app web interface for one RTL-SDR dongle (FM listening, TETRA decoding, ...)."""
 
 import os
 

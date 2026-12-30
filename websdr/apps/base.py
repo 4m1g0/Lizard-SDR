@@ -1,4 +1,4 @@
-"""Interface every WebSDR app implements."""
+"""Interface every Lizard SDR app implements."""
 from __future__ import annotations
 
 from aiohttp import web

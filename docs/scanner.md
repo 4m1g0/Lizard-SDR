@@ -5,11 +5,11 @@ with one click (see below).
 
 Scans a list of channels (or sweeps a range), stops on every transmission, demodulates and records it, transcribes the
 speech with a **local** OpenAI Whisper model and keeps a searchable log: local time, frequency, mode, duration, signal level and
-transcript, without touching anything. It also logs TETRA calls (see below).
+transcript, without touching anything. It also logs DMR calls.
 
-> **Legal note.** Listening to and recording radio traffic is regulated. Comply with the law where you are. TETRA services
+> **Legal note.** Listening to and recording radio traffic is regulated. Comply with the law where you are. Emergency services
 > and private communications are protected in most jurisdictions, and recording or transcribing them may be illegal even if
-> you can receive them. Encrypted TETRA calls are never recorded. You are responsible for how you use this tool.
+> you can receive them. Encrypted calls are never recorded. You are responsible for how you use this tool.
 
 ![Live feed](img/scanner-feed.png)
 
@@ -32,7 +32,7 @@ transcript, without touching anything. It also logs TETRA calls (see below).
   **Lock out** (never stop on this frequency again) and **Listen live** (hear the recording as it happens).
 * **Transmissions** (the feed next to it): time, label and band, frequency / mode / duration, and the text. Search words, filter by band,
   *speech only* hides recordings without recognisable speech, *autoplay* plays new ones. **Click a row (or press Enter) to play it** inline;
-  buttons on the row: play, lock out, transcribe again, delete. TETRA calls transcribed by the TETRA tab appear here too (marked TETRA).
+  buttons on the row: play, lock out, transcribe again, delete. DMR calls appear here too (marked DMR).
 * **Log tab**: the same rows with server-side search (words in the transcript, band, days, only with text), pagination, export CSV / JSON of
   the filtered rows, *Transcribe pending* and *Delete matching*.
 * **Settings tab** is only for what is yours: a compact table of **custom entries** (single frequency, or from / to / step; mode, bandwidth,
@@ -106,7 +106,7 @@ hits, one per transmission, so a long call does not stop the scan. With only one
 
 ## Recording and log
 `~/.local/share/websdr/scanner/<YYYY-MM-DD>/<HHMMSS>_<MHz>_<mode>.wav` (`$WEBSDR_SCANNER_DIR` overrides the base; demo mode uses
-its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional; TETRA is 8 kHz), and `scanner.sqlite` next to it
+its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional), and `scanner.sqlite` next to it
 (stdlib `sqlite3`, WAL, indexes on time, frequency+time, day, STT status and source). Text search ignores case and accents.
 **How long recordings are kept**: *Keep recordings* above the transmissions offers 10 min, 30 min, 1 h, 2 h, 24 h, 30 days (the default) and *Never delete*.
 ☆ on a row makes it a **favourite** (★): neither the time nor the GB limit removes it (it does not count for the GB limit), and *Delete matching* leaves
@@ -168,12 +168,6 @@ scanner never waits.
   text is kept in the row's reason. Confidence (mean token probability) and no-speech probability are stored; the *minimum
   confidence* setting hides low-confidence rows in the feed and the log (nothing is deleted).
 
-## TETRA calls
-The **TETRA tab owns the transcription of TETRA calls** (see `docs/tetra-transcript.md`): it saves every finished, non-encrypted call,
-logs it in this app's store (`source=tetra`: timeslot, talkgroup GSSI, talker ISSI, carrier, time) and queues it on the **same** Whisper
-service (one model in memory, one queue). The scanner only shows those rows (feed and log, marked TETRA, band filter *TETRA*); it
-never reads the hub itself, so a call cannot be transcribed twice. The old *transcribe TETRA calls* switch of this app is gone.
-
 Screenshots (demo): `img/scanner-feed.png`, `img/scanner-log.png`, `img/scanner-settings.png`, `img/scanner-advanced.png`, `img/scanner-narrow.png`.
 
 ## Demo mode
@@ -194,14 +188,9 @@ Licences: the Whisper weights are MIT (OpenAI), `ctranslate2` MIT, `tokenizers` 
   through the whole path (scan -> record -> transcribe -> log) with the real `tiny`, `base`, `small` and `medium` models in the project
   venv. Presets are checked against the band plans in unit tests; the scan of a preset (marine duplex, airband AM, CB, SSB metering) was
   not run on signals other than PMR446-like synthetic carriers. **Not tested with a dongle**: real retune latency, gain / AGC,
-  adjacent-channel splatter, DC spike, real NFM speech, real CTCSS, a real TETRA call. The automatic `pip install` repair was run for real
+  adjacent-channel splatter, DC spike, real NFM speech, real CTCSS. The automatic `pip install` repair was run for real
   only when the packages were already present (pip then does nothing); the download was tested against local servers (range, truncation,
   resume, checksum) and against Hugging Face for `small` and `medium`.
-* **TETRA-style audio** (the same espeak-ng clip resampled to 8 kHz, published into the real `Hub`, saved by the TETRA transcript, queued
-  on the shared service with the real model): `base` 0.9 s -> "Unirán los acentral, me recibes, estamos en el punto de entuento, cambio y
-  corto." and `small` 2.4 s -> "Unidad nosa central, me recibes, estamos en el punto de encuentro, cambio y corto." (a call that arrived
-  while the model was still loading waited as *unavailable* and was transcribed by itself once it was ready). It is clean synthetic speech,
-  not the output of the real TETRA codec.
 * Detection is energy-based: any carrier (beacon, repeater tail, interference) is a "transmission"; the voice gate only avoids
   sending non-speech to Whisper. The first ~20-60 ms of a transmission are lost (detection happens after the signal appears).
 * Whisper on 8-16 kHz narrowband radio audio is much worse than on clean speech; short calls and jargon are often wrong.

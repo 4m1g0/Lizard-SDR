@@ -28,7 +28,7 @@ A receiver that cannot tune the frequency at all is only used when there is noth
 when both fit and otherwise **swaps** them; if there is nothing to give the other one, it stops.
 
 ## Several applications on one receiver
-FM, TETRA, LoRa, 433 sensors, APRS, ADS-B, satellites, AIS, DMR and radiosondes can share a receiver when one tuning covers what each needs:
+FM, LoRa, 433 sensors, APRS, ADS-B, satellites, AIS, DMR and radiosondes can share a receiver when one tuning covers what each needs:
 an RTL-SDR gives about 2.1 MHz (2.4 MS/s without the edges), a HackRF about 7 MHz. For example, APRS (144.800) while listening to a
 2 m repeater, AIS while listening to marine VHF near channel 87, two FM copies in the same part of the band, or DMR and the
 433 sensors.
@@ -38,7 +38,6 @@ an RTL-SDR gives about 2.1 MHz (2.4 MS/s without the edges), a HackRF about 7 MH
 * Gain and ppm belong to the radio, so changing them in one application changes them for all.
 * Each application gets its slice through one FFT filter bank; an application that cannot keep up loses its own samples only.
 * The analyzer, the scanner, Transmit and FM with joined receivers need the whole radio.
-* TETRA on an RTL-SDR goes through `rtl_tcp` like the others when sharing is on (before, its own `rtl_sdr` process).
 * `--no-share` goes back to one application per receiver.
 * `--max-rate 1.024M` limits the sample rate of the apps, also when they share a receiver, for small computers (`docs/small-computers.md`).
 
@@ -75,14 +74,14 @@ steady reception, not while scanning). *Use for...* gives it to an application. 
 The ⚡ switch in the card of an RTL-SDR (also one served by `rtl_tcp` elsewhere) puts about 4.5 V on its antenna connector. It asks for
 confirmation, works with the receiver idle or in use, and a ⚡ stays next to its name while it is on.
 
-* Only for dongles that have a bias tee (RTL-SDR Blog V3 / V4 and similar). WebSDR cannot know whether yours has one: the chip moves a pin
+* Only for dongles that have a bias tee (RTL-SDR Blog V3 / V4 and similar). Lizard SDR cannot know whether yours has one: the chip moves a pin
   and nothing reports the result. Measure the voltage, or watch the noise floor rise when the LNA starts.
 * **Do not turn it on** with an antenna that is a short circuit for DC (many loops, folded dipoles and QFH) or with equipment that does not
   expect voltage connected straight to the dongle.
-* It belongs to the receiver: it stays on for every application, and closing WebSDR does not turn it off. Use the switch, or unplug the dongle.
+* It belongs to the receiver: it stays on for every application, and closing Lizard SDR does not turn it off. Use the switch, or unplug the dongle.
 * It is remembered for a dongle that its serial number identifies, and applied the next time an application opens it. Among dongles that
   share a serial number it starts off every time, so that the voltage never ends up on another one.
-* `rtl_biast` before starting WebSDR has no effect: `rtl_tcp` sets the bias tee by itself when it starts, and turns it off unless told otherwise.
+* `rtl_biast` before starting Lizard SDR has no effect: `rtl_tcp` sets the bias tee by itself when it starts, and turns it off unless told otherwise.
 * On a remote receiver the `rtl_tcp` of that computer has to know the command (2.0 does); an older one ignores it without an error.
 * MCP assistants see the state (`bias_tee` in `status`) but cannot change it. HackRF and Pluto are not covered.
 

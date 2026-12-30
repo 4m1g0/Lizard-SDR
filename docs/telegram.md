@@ -1,16 +1,16 @@
 # Transcribed messages to a Telegram channel
 
-Every transmission that Whisper transcribes (scanner, TETRA calls, and DMR calls when their voice can be decoded) can be sent to a channel
+Every transmission that Whisper transcribes (scanner, and DMR calls when their voice can be decoded) can be sent to a channel
 of yours: the audio as a **voice message** and, under it, the frequency, the time and the **text**.
 
 ## Setting it up
 1. In Telegram talk to **@BotFather**, `/newbot`, and copy the token it gives you.
 2. Add the bot to your channel as an **administrator** allowed to post messages.
-3. In WebSDR press **✈** (top right), paste the token and write the channel: `@name`, its `t.me/name` link or, for a private channel,
+3. In Lizard SDR press **✈** (top right), paste the token and write the channel: `@name`, its `t.me/name` link or, for a private channel,
    its numeric id (`-100...`; forward a message of the channel to a bot such as @userinfobot to learn it). Invitation links do not work.
 4. Save, *Send a test*, tick **Send to Telegram** and save.
 
-Whisper has to be on in the scanner (it is by default) or in the TETRA tab; the scanner has to be running, or the TETRA/DMR tab receiving.
+Whisper has to be on in the scanner (it is by default); the scanner has to be running, or the DMR tab receiving.
 
 ## What is sent
 * Only new transcriptions with text: not what was discarded as noise, not recordings older than one hour, never encrypted calls, and each

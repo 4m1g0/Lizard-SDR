@@ -1,4 +1,4 @@
-"""TETRA app: wraps the tetra_sdr web layer (Hub + RadioWorker/DemoSource) as a WebSDR app."""
+"""TETRA app: wraps the tetra_sdr web layer (Hub + RadioWorker/DemoSource) as a Lizard SDR app."""
 from __future__ import annotations
 
 import asyncio

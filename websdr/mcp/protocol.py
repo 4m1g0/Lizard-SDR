@@ -19,7 +19,7 @@ try:
     VERSION = _pkg_version("web-sdr")
 except PackageNotFoundError:
     VERSION = "0"
-SERVER_INFO = {"name": "websdr", "title": "WebSDR", "version": VERSION}
+SERVER_INFO = {"name": "websdr", "title": "Lizard SDR", "version": VERSION}
 
 
 class ToolError(Exception):

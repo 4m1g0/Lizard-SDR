@@ -1,4 +1,4 @@
-"""Guess what a detected signal is (from its frequency, occupied bandwidth and activity) and which WebSDR app can
+"""Guess what a detected signal is (from its frequency, occupied bandwidth and activity) and which Lizard SDR app can
 open it.  Pure functions, no I/O.  The result is a ranked list, so the UI can show a single obvious action or, when
 the evidence is ambiguous, several options.
 
@@ -49,7 +49,7 @@ def suggest(freq_hz: float, bw_hz: float | None = None, duty: float | None = Non
     elif _between(f, 137.0, 138.0):
         add(None, None, "Weather satellite (APT/LRPT)", 0.7 if 20e3 <= bw <= 150e3 else 0.4, "weather satellite band")
         add("sat", None, "Satellite passes (Meteor LRPT / NOAA APT)", 0.6, "weather satellite band: pass prediction, Doppler tracking and decoding")
-        add("fm", "wfm", "Listen as wide FM", 0.3, "no image decoder in WebSDR")
+        add("fm", "wfm", "Listen as wide FM", 0.3, "no image decoder in Lizard SDR")
     elif _between(f, 144.0, 146.0):
         if abs(f - 144.800) <= 0.0125 or abs(f - 144.390) <= 0.0125:
             add("aprs", "nfm", "APRS", 0.9 if not steady else 0.7, "APRS frequency (144.800 EU / 144.390 NA)")

@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · FM Radio — rewind: scroll the waterfall back in time, play the past, select a range, save IQ / audio.
+/* Lizard SDR · FM Radio — rewind: scroll the waterfall back in time, play the past, select a range, save IQ / audio.
    Works on top of fm.js (window.FM).  Rows are the server's spectrogram rows (row = sample // row_samples, 20 per second);
    "pos" is the playhead in samples.  The playhead keeps a constant distance (R.off rows) below the top edge of the waterfall, so
    scrolling and playing move the picture and the playhead together. */

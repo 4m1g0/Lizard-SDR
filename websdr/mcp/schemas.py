@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from ..apps.lora.gateway import groups
 
-INSTRUCTIONS = """WebSDR receives radio with the SDR dongles of this computer. Use it to check over the air what a device under development really transmits.
+INSTRUCTIONS = """Lizard SDR receives radio with the SDR dongles of this computer. Use it to check over the air what a device under development really transmits.
 
 Order that never misses a transmission:
 1. lora_listen / lrfhss_listen / sensors_listen / decoder_listen: tunes and starts receiving. It returns a cursor. Reception goes on in the background.

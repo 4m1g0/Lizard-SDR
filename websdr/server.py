@@ -1,4 +1,4 @@
-"""WebSDR shell: app menu, device info, activation API, one token check for everything."""
+"""Lizard SDR shell: app menu, device info, activation API, one token check for everything."""
 from __future__ import annotations
 
 import asyncio
