@@ -40,7 +40,7 @@ def test_query_filters_and_indexes(tmp_path):
     mk(s, t0, 446006250, "Unidad dos, cambio", confidence=0.9)
     mk(s, t0 + 86400, 446031250, "Torre de control: autorización", confidence=0.3)
     mk(s, t0 + 2 * 86400, 121725000, "", stt_status="no_speech")
-    mk(s, t0 + 3 * 86400, 446006250, "otra vez", source="tetra", confidence=None)
+    mk(s, t0 + 3 * 86400, 446006250, "otra vez", source="dmr", confidence=None)
     assert s.query()[1] == 4
     assert [r["freq_hz"] for r in s.query({}, order="asc")[0]] == [446006250, 446031250, 121725000, 446006250]
     assert s.query({"freq": 446006250})[1] == 2
@@ -49,7 +49,7 @@ def test_query_filters_and_indexes(tmp_path):
     assert s.query({"q": "unidad cambio"})[1] == 1                      # every word must match
     assert s.query({"q": "100%"})[1] == 0                               # LIKE wildcards are escaped
     assert s.query({"day_from": "2026-12-21", "day_to": "2026-12-22"})[1] == 2
-    assert s.query({"source": "tetra"})[1] == 1
+    assert s.query({"source": "dmr"})[1] == 1
     assert s.query({"with_text": "1"})[1] == 3
     assert s.query({"min_conf": "0.5"})[1] == 3                         # the 0.3 row is hidden, rows without text / confidence stay
     rows, total = s.query({}, limit=2, offset=1)

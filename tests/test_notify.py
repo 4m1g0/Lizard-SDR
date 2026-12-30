@@ -61,7 +61,7 @@ def store(tmp_path):
 
 
 def speech(rate):
-    from tetra_sdr.web.server import synth_speech
+    from speech import synth_speech
     return np.asarray(synth_speech(2.0, 120.0, 1)).astype("<i2")
 
 
@@ -97,12 +97,12 @@ def test_voice_and_text_reach_the_channel_once(bot, store):
 
 
 def test_only_what_was_asked_for(bot, store):
-    n = make(bot, sources={"tetra": False}, keywords="Incendio, S.O.S", min_confidence=0.5)
-    ok = add(store, "Hay un INCENDIO en el monte")
+    n = make(bot, sources={"scan": False}, keywords="Incendio, S.O.S", min_confidence=0.5)
+    ok = add(store, "Hay un INCENDIO en el monte", source="dmr")
     assert n.wants(ok)
-    assert not n.wants(add(store, "todo tranquilo"))
-    assert not n.wants(add(store, "incendio", source="tetra")) and n.wants(add(store, "incendio", source="dmr"))
-    assert not n.wants(add(store, "incendio", status="filtered")) and not n.wants(add(store, "incendio", age=7200))
+    assert not n.wants(add(store, "todo tranquilo", source="dmr"))
+    assert not n.wants(add(store, "incendio", source="scan")) and n.wants(add(store, "incendio", source="dmr"))
+    assert not n.wants(add(store, "incendio", source="dmr", status="filtered")) and not n.wants(add(store, "incendio", source="dmr", age=7200))
     assert not n.wants(add(store, "incendio", source="dmr", encrypted=True)) and not n.wants({**ok, "confidence": 0.2})
     n.configure({"enabled": False})
     assert not n.wants(ok) and not n.wants(None)

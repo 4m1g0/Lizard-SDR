@@ -1,7 +1,7 @@
 [project]
 name = "web-sdr"
 version = "0.3.0"
-description = "Multi-app web SDR for RTL-SDR: FM listening with spectrum/waterfall and a TETRA decoder"
+description = "Multi-app web SDR: FM listening with spectrum and waterfall, LoRa, DMR, ADS-B, AIS, satellites and more"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "LICENSES/*", "NOTICE.md"]
 requires-python = ">=3.10"
@@ -13,14 +13,13 @@ stt = []                       # kept so "pip install -e .[stt]" still works: Wh
 
 [project.scripts]
 websdr = "websdr.cli:main"
-tetra-sdr = "tetra_sdr.cli:main"
 
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-include = ["tetra_sdr*", "websdr*"]      # every sub-package (apps, rtl433 devices, ...) without listing them by hand
+include = ["websdr*"]      # every sub-package (apps, rtl433 devices, ...) without listing them by hand
 
 [tool.setuptools.package-data]
 "*" = ["static/*", "static/**/*"]        # each app's web UI

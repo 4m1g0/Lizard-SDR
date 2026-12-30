@@ -1,12 +1,12 @@
 'use strict';
-/* WebSDR shell: tabs (one per app / receiver instance), split view, receivers panel, audio mixer, kept-alive iframes.
+/* Lizard SDR shell: tabs (one per app / receiver instance), split view, receivers panel, audio mixer, kept-alive iframes.
    The state arrives through one socket (api/ws, only when something changes); see docs/receivers.md. */
 
 const $ = (id) => document.getElementById(id);
 const LAST = 'websdr.lastApp', KEEP = 'websdr.keep', VIEW = 'websdr.view', MIX = 'websdr.mix';
 const QUERY = new URLSearchParams(location.search);
 const TOKEN = QUERY.get('token');                                             // cookie normally covers it; kept for safety
-const AUDIO_APPS = new Set(['fm', 'aprs', 'scanner', 'tetra', 'sweep', 'dmr']);       // apps that can sound
+const AUDIO_APPS = new Set(['fm', 'aprs', 'scanner', 'sweep', 'dmr']);       // apps that can sound
 const BACKGROUND_APPS = new Set(['fm', 'aprs', 'scanner', 'dmr', 'ais', 'sonde']);                    // keep running in the background by default
 const FOLDABLE = new Set(['fm', 'sweep', 'adsb', 'aprs', 'ism', 'lora', 'sat', 'ais', 'dmr', 'sonde']);     // their controls can be folded (never Transmit: STOP is there)
 const COLORS = ['#4cc2ff', '#3ddc97', '#ffb84d', '#c792ea', '#ff6b6b', '#f5e663', '#5ce1e6', '#ff8fb8'];
@@ -57,7 +57,6 @@ const keepApp = (a) => {
 const HOME = [
   ['Listen', { fm: 'Hear broadcast radio, aircraft and two-way radio, and go back to what you missed.',
     scanner: 'Watch many channels, record whatever is said and write it down.',
-    tetra: 'Hear TETRA networks and handhelds that are not encrypted.',
     dmr: 'Hear DMR handhelds and repeaters, and see who calls whom.' }],
   ['Maps', { adsb: 'See the aircraft flying around you.', ais: 'See the ships near the coast.',
     aprs: 'See the stations, vehicles and weather reports of radio amateurs.',

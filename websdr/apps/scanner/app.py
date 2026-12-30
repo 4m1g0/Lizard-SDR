@@ -76,7 +76,6 @@ class ScannerApp(SdrApp):
         self._store: LogStore | None = None
         self.stt: SttService | None = None
         self.notifier = None                         # TelegramNotifier, given by the shell
-        self._tetra = None
         self.cfg: dict = copy.deepcopy(chmod.DEFAULT_CONFIG)
         self._cfg_loaded = False
         self.engine: ScanEngine | None = None
@@ -178,13 +177,6 @@ class ScannerApp(SdrApp):
             except Exception:
                 log.exception("could not log a %s call", source)
         threading.Thread(target=work, name=f"{source}-log", daemon=True).start()
-
-    def attach_tetra(self, tetra_app) -> None:
-        """Called once by ``cli.make_apps``.  The TETRA tab owns the transcription of TETRA calls; it just uses this app's log
-        and its single Whisper service (``self._ensure_stt``), so a call is never transcribed twice and the rows
-        (``source=tetra``) also show up here."""
-        self._tetra = tetra_app
-        tetra_app.attach_transcription(lambda: self.store, self._ensure_stt)
 
     def _row_updated(self, row) -> None:
         if row is not None:
@@ -454,7 +446,7 @@ class ScannerApp(SdrApp):
             r.add_static("/static/", STATIC_DIR, follow_symlinks=False)
         return app
 
-    # ---- retention: also while not scanning (DMR and TETRA calls land in this log too)
+    # ---- retention: also while not scanning (DMR calls land in this log too)
     async def _expiry_ctx(self, _app):
         async def loop():
             while True:

@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · FM Radio — spectrum + waterfall, tuning, WebAudio. Vanilla JS. */
+/* Lizard SDR · FM Radio — spectrum + waterfall, tuning, WebAudio. Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

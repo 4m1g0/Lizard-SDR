@@ -7,7 +7,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from websdr import cli
 from websdr.apps.base import SdrApp
-from websdr.apps.tetra.app import TetraApp
 from websdr.device import DeviceError, DeviceManager
 from websdr.server import create_shell
 
@@ -290,8 +289,6 @@ def test_real_apps_clone_with_own_id():
     m = DeviceManager.demo(2)
     inst = FmApp(m).make_instance(2)
     assert inst.id == "fm-2" and inst.base_id == "fm" and inst.title.endswith("#2") and isinstance(inst, FmApp)
-    t = TetraApp(m, demo=True).make_instance(3)
-    assert t.id == "tetra-3" and t.demo_default is True and t.hub is not TetraApp(m).hub
 
 
 def test_shell_shutdown_releases_everything():
@@ -302,36 +299,4 @@ def test_shell_shutdown_releases_everything():
         await c.post("/api/apps/a/activate")
         await c.close()
         assert m.holds(a) == [] and len(m.free_slots()) == 2
-    run(go())
-
-
-# ------------------------------------------------------------------------------------------- TETRA on a leased slot
-
-def test_tetra_uses_leased_slot_index(monkeypatch):
-    import websdr.apps.tetra.app as ta
-    made = []
-
-    class W:
-        def __init__(self, hub, **kw):
-            made.append(kw)
-            self.error = None
-        def start(self): pass
-        def stop(self): pass
-        def join(self, timeout=None): pass
-        def is_alive(self): return True
-
-    monkeypatch.setattr(ta.tserver, "RadioWorker", W)
-
-    async def go():
-        m = DeviceManager.rtl([0, 1], scan=False)             # slots only; nothing is opened
-        t = TetraApp(m)
-        t.device_pref = "rtl1"
-        await t.activate(freq_mhz=400.0)
-        assert made[-1]["device"] == 1 and [s.id for s in m.holds(t)] == ["rtl1"]
-        await t.deactivate()
-        t.device_pref = "auto"
-        await t.activate(freq_mhz=400.0)
-        assert made[-1]["device"] == 0
-        await t.deactivate()
-        assert m.holds(t) == []
     run(go())

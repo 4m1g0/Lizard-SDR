@@ -1,13 +1,11 @@
 # Third-party notices
 
-web-sdr as a whole is distributed under the GNU General Public License v3.0 or later (see `LICENSE`).
+Lizard SDR as a whole is distributed under the GNU General Public License v3.0 or later (see `LICENSE`).
 The projects below inspired or were ported/adapted into parts of this repository; their licenses and credits are kept here.
 Everything under GPL-2.0-or-later or MIT is compatible with distribution under GPL-3.0-or-later.
 
 | Part | Based on | License | Notes |
 |---|---|---|---|
-| `tetra_sdr/` TETRA decoder | [SDR-Tetra-Plugin](https://github.com/vgpastor/SDR-Tetra-Plugin) (C#) by Víctor García | MIT (`LICENSES/MIT-SDR-Tetra-Plugin.txt`) | feature set and protocol tables |
-| `tetra_sdr/codec.py` | ETSI EN 300 395-2 reference codec (downloaded from etsi.org at setup time, not redistributed) | ETSI terms | patches are applied locally |
 | `websdr/apps/lora/phy.py`, `synth.py` | [gr-lora_sdr](https://github.com/tapparelj/gr-lora_sdr) by Joachim Tapparel et al. | GPL-3.0 | whitening table, Hamming/interleaver/CRC details |
 | `websdr/apps/lora/lrfhss.py` | [Semtech's radio-independent LR-FHSS encoder](https://github.com/Lora-net/sx126x_driver) (`lr_fhss_mac.c`) | Clear BSD (`LICENSES/Clear-BSD-Semtech-LR-FHSS.txt`) | frame format, polynomials, interleavers and hop sequences; the receiver is an own implementation |
 | `tests/data/lrfhss_sx1261_dr9.npz` | recording 600 of the LR-FHSS dataset at [Zenodo 14990444](https://zenodo.org/records/14990444) | CC-BY 4.0 | resampled to 160 kS/s and 4 bits; only used in the tests |

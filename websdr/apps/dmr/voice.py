@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tetra_sdr.codec import ensure_compiler, find_compiler, offline
+from websdr.compiler import ensure_compiler, find_compiler, offline
 
 from .coding import GOLAY_23_12
 

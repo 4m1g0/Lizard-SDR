@@ -1,1 +1,1 @@
-"""WebSDR apps: each one implements `websdr.apps.base.SdrApp`."""
+"""Lizard SDR apps: each one implements `websdr.apps.base.SdrApp`."""

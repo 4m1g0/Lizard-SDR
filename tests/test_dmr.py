@@ -11,7 +11,7 @@ import pytest
 from aiohttp import WSMsgType
 from aiohttp.test_utils import TestClient, TestServer
 
-from tetra_sdr.codec import find_compiler
+from websdr.compiler import find_compiler
 from websdr.apps.dmr import coding as C
 from websdr.apps.dmr import parser as P
 from websdr.apps.dmr import synth as S

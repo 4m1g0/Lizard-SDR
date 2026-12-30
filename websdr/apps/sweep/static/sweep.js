@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · Analyzer — spectrum sweep, sweep waterfall, activity map and signal table. Vanilla JS. */
+/* Lizard SDR · Analyzer — spectrum sweep, sweep waterfall, activity map and signal table. Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -12,7 +12,6 @@ const PRESETS = [
   {n: 'PMR446 446.0–446.2', a: 446.0, b: 446.2, bin: 500},
   {n: '433 MHz ISM 433.05–434.79', a: 433.05, b: 434.79, bin: 1000},
   {n: '868 MHz ISM 863–870', a: 863, b: 870, bin: 5000},
-  {n: 'TETRA 380–430', a: 380, b: 430, bin: 10000},
   {n: 'GSM 900 downlink 925–960', a: 925, b: 960, bin: 25000},
   {n: 'ADS-B 1085–1095', a: 1085, b: 1095, bin: 5000},
   {n: 'Demo 430–450', a: 430, b: 450, bin: 5000},
@@ -430,8 +429,8 @@ function select(f, id) {
   dirty = true; renderTable();
 }
 function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c])); }
-const APP_ICON = {fm: '📻', tetra: '📡', lora: '〰️', adsb: '✈️', aprs: '📍', ism: '🌡️', sat: '🛰️', ais: '🚢', dmr: '📟', sonde: '🎈'};
-const APP_NAME = {fm: 'FM', tetra: 'TETRA', lora: 'LoRa', adsb: 'ADS-B', aprs: 'APRS', ism: '433 sensors', sat: 'Satellites', ais: 'AIS', dmr: 'DMR', sonde: 'Radiosondes'};
+const APP_ICON = {fm: '📻', lora: '〰️', adsb: '✈️', aprs: '📍', ism: '🌡️', sat: '🛰️', ais: '🚢', dmr: '📟', sonde: '🎈'};
+const APP_NAME = {fm: 'FM', lora: 'LoRa', adsb: 'ADS-B', aprs: 'APRS', ism: '433 sensors', sat: 'Satellites', ais: 'AIS', dmr: 'DMR', sonde: 'Radiosondes'};
 function modeFor(f) { const m = f / 1e6; return (m >= 87.5 && m <= 108) ? 'wfm' : (m >= 108 && m <= 137) ? 'am' : 'nfm'; }
 // open the right app at this frequency (the shell forwards ?freq=&mode= to the app)
 function openIn(app, f, mode) {

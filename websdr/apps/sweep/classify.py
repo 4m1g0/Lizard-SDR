@@ -1,13 +1,13 @@
-"""Guess what a detected signal is (from its frequency, occupied bandwidth and activity) and which WebSDR app can
+"""Guess what a detected signal is (from its frequency, occupied bandwidth and activity) and which Lizard SDR app can
 open it.  Pure functions, no I/O.  The result is a ranked list, so the UI can show a single obvious action or, when
 the evidence is ambiguous, several options.
 
 Band plan used: Europe (ITU region 1), in particular Spain.  Rules are heuristics, not a decoder: e.g. a 25 kHz wide
-carrier at 420 MHz is "probably TETRA" but could be an analogue PMR repeater, so both are offered."""
+carrier at 420 MHz is "probably analogue PMR" but could be digital, so several options are offered."""
 from __future__ import annotations
 
 # app id -> (icon, name) for the labels the UI shows
-APPS = {"fm": ("📻", "FM radio"), "tetra": ("📡", "TETRA"), "lora": ("〰️", "LoRa"), "adsb": ("✈️", "ADS-B"),
+APPS = {"fm": ("📻", "FM radio"), "lora": ("〰️", "LoRa"), "adsb": ("✈️", "ADS-B"),
         "aprs": ("📍", "APRS"), "ism": ("🌡️", "433 sensors"), "sat": ("🛰️", "Satellites"),
         "ais": ("🚢", "AIS"), "dmr": ("📟", "DMR"), "sonde": ("🎈", "Radiosondes")}
 MODE_NAMES = {"wfm": "WFM", "nfm": "NFM", "am": "AM"}
@@ -49,7 +49,7 @@ def suggest(freq_hz: float, bw_hz: float | None = None, duty: float | None = Non
     elif _between(f, 137.0, 138.0):
         add(None, None, "Weather satellite (APT/LRPT)", 0.7 if 20e3 <= bw <= 150e3 else 0.4, "weather satellite band")
         add("sat", None, "Satellite passes (Meteor LRPT / NOAA APT)", 0.6, "weather satellite band: pass prediction, Doppler tracking and decoding")
-        add("fm", "wfm", "Listen as wide FM", 0.3, "no image decoder in WebSDR")
+        add("fm", "wfm", "Listen as wide FM", 0.3, "no image decoder in Lizard SDR")
     elif _between(f, 144.0, 146.0):
         if abs(f - 144.800) <= 0.0125 or abs(f - 144.390) <= 0.0125:
             add("aprs", "nfm", "APRS", 0.9 if not steady else 0.7, "APRS frequency (144.800 EU / 144.390 NA)")
@@ -67,8 +67,6 @@ def suggest(freq_hz: float, bw_hz: float | None = None, duty: float | None = Non
             add("ais", None, "AIS (ships)", 0.9, "AIS channels 161.975 / 162.025 MHz")
         add("fm", "nfm", "Marine VHF radio", 0.8, "marine VHF band")
     elif _between(f, 380.0, 400.0):
-        add("tetra", None, "TETRA (emergency)", 0.85 if (mid or bw == 0) else 0.45,
-            "TETRA emergency services band and ~25 kHz carrier")
         add("fm", "nfm", "Narrow FM voice", 0.25, "analogue alternative")
     elif _between(f, 400.0, 406.0):
         if bw < 40e3:
@@ -76,21 +74,16 @@ def suggest(freq_hz: float, bw_hz: float | None = None, duty: float | None = Non
         add("fm", "nfm", "Narrow FM voice", 0.2, "unlikely in the radiosonde band")
     elif _between(f, 410.0, 430.0) or _between(f, 450.0, 470.0):
         if mid:
-            add("tetra", None, "TETRA", 0.7 + (0.1 if steady else 0.0), "~25 kHz carrier in TETRA/PMR band")
             add("fm", "nfm", "Analogue PMR (FM)", 0.5, "could also be 25 kHz analogue voice")
         elif narrow:
             add("fm", "nfm", "Analogue PMR (FM)", 0.85, "narrow bandwidth: FM voice")
             add("dmr", None, "DMR", 0.5, "12.5 kHz channel: it may be digital")
-            add("tetra", None, "TETRA", 0.1, "too narrow for TETRA")
         else:
-            add("tetra", None, "TETRA", 0.45, "TETRA/PMR band")
-            add("fm", "nfm", "Analogue PMR (FM)", 0.45, "TETRA/PMR band")
+            add("fm", "nfm", "Analogue PMR (FM)", 0.45, "PMR band")
     elif _between(f, 430.0, 440.0) and not _between(f, 433.05, 434.79):
         add("fm", "nfm", "70 cm amateur", 0.75, "70 cm band")
         if narrow:
             add("dmr", None, "DMR", 0.4, "12.5 kHz channel: it may be a digital repeater")
-        if mid:
-            add("tetra", None, "TETRA", 0.3, "~25 kHz bandwidth")
     elif _between(f, 433.05, 434.79):
         if bw <= 40e3:
             add("ism", None, "433 MHz sensor / remote", 0.9 if bursty else 0.7, "433 MHz ISM band, narrow signal" + (" and bursty" if bursty else ""))
@@ -131,7 +124,6 @@ def suggest(freq_hz: float, bw_hz: float | None = None, duty: float | None = Non
             add("fm", "am", "AM voice", 0.25, "could also be AM")
         elif mid:
             add("fm", "nfm", "FM voice (25 kHz)", 0.4, "~25 kHz bandwidth")
-            add("tetra", None, "TETRA", 0.2, "~25 kHz bandwidth")
         else:
             add("fm", "nfm", "Listen in NFM", 0.3, "unidentified")
     ranked = sorted(out.values(), key=lambda s: -s["score"])

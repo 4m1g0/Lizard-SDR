@@ -3,14 +3,22 @@ from __future__ import annotations
 
 import argparse
 import os
+import secrets
 import sys
 import webbrowser
 
 from aiohttp import web
 
-from tetra_sdr.web.server import LOOPBACK, prepare_binding
-
 from . import rates
+
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def prepare_binding(host: str, token: str | None) -> str | None:
+    if host not in LOOPBACK and not token:
+        token = secrets.token_urlsafe(12)
+        print(f"Binding to {host} without --token: a random token was generated for this run.", flush=True)
+    return token
 
 
 def _rate(text: str) -> int:
@@ -21,7 +29,7 @@ def _rate(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="websdr", description="Multi-app web SDR for RTL-SDR, HackRF One/Pro and ADALM-Pluto (FM, TETRA, ...)")
+    p = argparse.ArgumentParser(prog="websdr", description="Multi-app web SDR for RTL-SDR, HackRF One/Pro and ADALM-Pluto (FM, DMR, LoRa, ...)")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="start the web server (default)")
     for q in (p, s):
@@ -43,11 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
         q.add_argument("--max-rate", type=_rate, default=None, metavar="RATE",
                        help="highest sample rate the apps may use, e.g. 1.024M, for a small computer (default: no limit)")
         q.add_argument("--no-scan", action="store_true", help="do not enumerate radios (rtl_test, hackrf_info, iio_info) at startup")
-        q.add_argument("--open-app", choices=["fm", "tetra", "lora", "sweep", "adsb", "aprs", "ism", "scanner", "sat", "tx", "ais", "dmr", "sonde", "antennas"], default=None, help="app to open in the browser")
-    m = sub.add_parser("mcp", help="MCP server over stdin/stdout for AI assistants (uses the WebSDR that is running)",
-                       description="Lets an AI assistant such as Claude Code use the receivers of a running WebSDR. Register it once: "
+        q.add_argument("--open-app", choices=["fm", "lora", "sweep", "adsb", "aprs", "ism", "scanner", "sat", "tx", "ais", "dmr", "sonde", "antennas"], default=None, help="app to open in the browser")
+    m = sub.add_parser("mcp", help="MCP server over stdin/stdout for AI assistants (uses the Lizard SDR that is running)",
+                       description="Lets an AI assistant such as Claude Code use the receivers of a running Lizard SDR. Register it once: "
                                    "claude mcp add --scope user websdr -- websdr mcp")
-    m.add_argument("--url", default=os.environ.get("WEBSDR_URL") or "http://127.0.0.1:8080", help="the running WebSDR (or WEBSDR_URL; default %(default)s)")
+    m.add_argument("--url", default=os.environ.get("WEBSDR_URL") or "http://127.0.0.1:8080", help="the running Lizard SDR (or WEBSDR_URL; default %(default)s)")
     m.add_argument("--token", default=os.environ.get("WEBSDR_TOKEN"), help="its access token; better in WEBSDR_TOKEN, where other users cannot see it")
     return p
 
@@ -65,14 +73,12 @@ def parse_indices(text: str | None) -> list[int] | None:
 
 
 def make_apps(manager, demo: bool):
-    from .apps.tetra.app import TetraApp
     apps = []
     try:
         from .apps.fm.app import FmApp
         apps.append(FmApp(manager))
     except ImportError as e:
         print(f"FM app unavailable: {e}", file=sys.stderr, flush=True)
-    apps.append(TetraApp(manager, demo=demo))
     try:
         from .apps.sweep.app import SweepApp
         apps.append(SweepApp(manager))
@@ -108,9 +114,6 @@ def make_apps(manager, demo: bool):
         from .apps.scanner.app import ScannerApp
         scanner = ScannerApp(manager, demo=demo)
         apps.append(scanner)
-        tetra = next((a for a in apps if a.id == "tetra"), None)
-        if tetra is not None:
-            scanner.attach_tetra(tetra)          # transcription hook for TETRA calls (read-only on the TETRA hub)
         dmr = next((a for a in apps if a.id == "dmr"), None)
         if dmr is not None:                      # decoded DMR voice is logged and transcribed by the scanner too
             dmr.on_call_audio = lambda call, pcm, rate: scanner.log_call("dmr", call, pcm, rate)

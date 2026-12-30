@@ -29,7 +29,7 @@ import numpy as np
 log = logging.getLogger("websdr.telegram")
 
 API = "https://api.telegram.org"
-SOURCES = {"scan": "Scanner", "tetra": "TETRA", "dmr": "DMR"}
+SOURCES = {"scan": "Scanner", "dmr": "DMR"}
 CAPTION_MAX, TEXT_MAX = 1024, 4096         # Telegram limits, in UTF-16 units
 QUEUE_MAX = 50
 MAX_AGE_S = 3600.0                         # an old recording transcribed again is not news
@@ -299,7 +299,7 @@ class TelegramNotifier:
             w.write((6000 * np.sin(2 * np.pi * 660 * t) * np.sin(np.pi * t) ** 2).astype("<i2"))
             w.close()
             now = time.time()
-            self.deliver({"path": p, "row": {"source": "WebSDR", "freq_hz": 0, "label": "test", "t_start": now, "duration_s": 1, "extra": {},
+            self.deliver({"path": p, "row": {"source": "Lizard SDR", "freq_hz": 0, "label": "test", "t_start": now, "duration_s": 1, "extra": {},
                                              "text": "It works: the transcribed transmissions will arrive here like this one."}})
         self.last_ok, self.last_error = time.time(), ""
 

@@ -9,7 +9,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from test_sharing_pool import RtlTcpServer
 from websdr.apps.ism.app import IsmApp
-from websdr.apps.tetra.app import TetraApp
 from websdr.device import DeviceManager, RtlTcpDevice, Slot
 from websdr.server import create_shell
 from websdr.settings import Settings
@@ -148,22 +147,3 @@ def test_switched_while_the_receiver_is_opening():
     e.open(100e6, 1_024_000)
     assert seen == [True]
     e.close()
-
-
-def test_tetra_stops_using_rtl_sdr(rtl, tmp_path):
-    exe = tmp_path / "bin" / "rtl_sdr"
-    exe.write_text(f"#!{sys.executable}\nimport sys, time\nwhile True: sys.stdout.buffer.write(bytes([127, 128]) * 51200); time.sleep(.03)\n")
-    exe.chmod(0o755)
-
-    async def go():
-        m = DeviceManager(slots=slots("9"))
-        t = TetraApp(m)
-        async with shell([t], m) as c:
-            r = await c.post("/api/apps/tetra/activate", json={"freq_mhz": 392.5, "demo": False})
-            assert r.status == 200, await r.text()
-            assert await until(lambda: t.status()["running"]) and rtl() == []
-            r = await c.post("/api/devices/rtl0", json={"bias": True})
-            assert r.status == 200, await r.text()
-            assert await until(lambda: rtl() == [["start", "0", True]]) and t.status()["running"]
-            await c.post("/api/apps/tetra/deactivate")
-    asyncio.run(go())

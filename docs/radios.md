@@ -22,7 +22,6 @@ Plugging a radio in or out is detected by itself on Linux: the USB bus (`/sys/bu
 * **Retuning**: the Pluto retunes live. `hackrf_transfer` cannot, so a frequency, gain or rate change restarts it (about 0.2 s): the
   analyzer sweeps a little slower on a HackRF than on an RTL-SDR.
 * **PPM** is applied as a frequency offset.
-* **TETRA** works on them too (the tab reads IQ from the pooled device instead of `rtl_sdr`).
 * **Transmitting** is only offered for the HackRF, by the Transmit app (`docs/tx.md`); wideband 20 MS/s views are not exposed.
 * **Bias tee** (power for an LNA through the cable): switchable on the RTL-SDR only, see `docs/receivers.md`.
 

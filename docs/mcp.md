@@ -1,6 +1,6 @@
 # AI assistant (MCP server)
 
-WebSDR is also an [MCP](https://modelcontextprotocol.io) server: an assistant such as Claude Code can tune a receiver, wait for a LoRa
+Lizard SDR is also an [MCP](https://modelcontextprotocol.io) server: an assistant such as Claude Code can tune a receiver, wait for a LoRa
 frame or a 433 MHz transmission and measure the spectrum. The purpose is **end-to-end testing of devices**: while the assistant writes
 the firmware of a node or a sensor, it can flash it and check over the air what the device really transmits.
 
@@ -8,7 +8,7 @@ It works on the same applications you see in the browser. Open the LoRa tab and 
 
 ## Setting it up
 
-1. Start WebSDR as usual (`websdr`, or `websdr --demo` to try it without a radio).
+1. Start Lizard SDR as usual (`websdr`, or `websdr --demo` to try it without a radio).
 2. Press **🤖** in the top bar, copy the command and run it once:
 
 ```bash
@@ -22,13 +22,13 @@ want to use it:
 {"mcpServers": {"websdr": {"command": "/path/to/web-sdr/.venv/bin/websdr", "args": ["mcp"]}}}
 ```
 
-`websdr mcp` speaks MCP over stdin/stdout and passes each call to the WebSDR that is running. The assistant may be started first: the
-tools are listed anyway, and a call says so if WebSDR is not running.
+`websdr mcp` speaks MCP over stdin/stdout and passes each call to the Lizard SDR that is running. The assistant may be started first: the
+tools are listed anyway, and a call says so if Lizard SDR is not running.
 
 | Case | What to add |
 |---|---|
 | Another port or computer | `--url http://192.168.1.20:8080`, or the variable `WEBSDR_URL` |
-| WebSDR started with a token (any `--host` other than loopback) | the variable `WEBSDR_TOKEN` (`claude mcp add --env WEBSDR_TOKEN=... --scope user websdr -- ...`) |
+| Lizard SDR started with a token (any `--host` other than loopback) | the variable `WEBSDR_TOKEN` (`claude mcp add --env WEBSDR_TOKEN=... --scope user websdr -- ...`) |
 | A client that prefers HTTP | the address `http://127.0.0.1:8080/mcp`; the token goes in the header `Authorization: Bearer ...` |
 
 ## How a test goes
@@ -45,7 +45,7 @@ Reception therefore goes on in the background and every "wait" tool takes a **cu
 `others` with the reason in `why_not`. When nothing comes, `hint` says what was seen on the air instead: nothing at all, a signal beside the
 channel, or a signal in the channel that is not a frame with those settings.
 
-You can ask for it in plain words: *"Flash the node and check with WebSDR that it sends an uplink on 868.1 SF7 every 10 s with the right FCnt"*.
+You can ask for it in plain words: *"Flash the node and check with Lizard SDR that it sends an uplink on 868.1 SF7 every 10 s with the right FCnt"*.
 
 ## Tools
 
@@ -75,7 +75,7 @@ or one when both channels fit in its capture).
 - A receiver is freed when nobody has asked about it for 15 minutes (`hold_minutes`).
 - The 🤖 panel shows what is being listened to and the last calls, stops any of them, and switches the whole thing off.
 - Pages of other sites cannot use it: the origin of the request is checked, and without a token only this computer may connect.
-- Any program on this computer can use a WebSDR without a token, as was already the case with its page.
+- Any program on this computer can use a Lizard SDR without a token, as was already the case with its page.
 - Received content comes from anybody who transmits nearby. The assistant is told to treat it as data; do not let it act on received text by itself.
 - Keys given with `lora_keys` stay in the memory of the server and are never returned, but they do pass through the conversation with the assistant: use
   test keys. They replace the ones entered in the LoRa tab.

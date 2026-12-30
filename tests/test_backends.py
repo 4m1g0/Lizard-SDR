@@ -93,14 +93,3 @@ def test_manager_builds_slots_for_every_radio(fake, monkeypatch):
     monkeypatch.setattr("websdr.device.list_rtl_devices", lambda *a, **k: [])
     m.rescan()
     assert [s.present for s in m.slots] == [False, True, True, True, True]
-
-
-def test_tetra_device_source(fake):
-    from tetra_sdr.sources import DeviceSource
-    d = backends.HackRfDevice()
-    src = DeviceSource(d, 392.5e6, 1_800_000, None, 0, 250_000)
-    try:
-        blk = next(src.blocks())
-        assert len(blk) == 262_144 and src.center == 392.25e6
-    finally:
-        src.close()

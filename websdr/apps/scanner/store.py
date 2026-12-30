@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS tx (
     freq_hz INTEGER NOT NULL,
     mode TEXT NOT NULL,
     label TEXT NOT NULL DEFAULT '',
-    source TEXT NOT NULL DEFAULT 'scan',   -- scan | tetra
+    source TEXT NOT NULL DEFAULT 'scan',   -- scan | dmr
     receiver TEXT NOT NULL DEFAULT '',
     duration_s REAL NOT NULL,
     snr_db REAL,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS tx (
     stt_status TEXT NOT NULL DEFAULT 'pending',
     stt_reason TEXT NOT NULL DEFAULT '',
     stt_ms INTEGER,
-    extra TEXT NOT NULL DEFAULT '',     -- JSON (TETRA: group, talker, channel, call_id)
+    extra TEXT NOT NULL DEFAULT '',     -- JSON (DMR: group, talker, channel, call_id)
     kept INTEGER NOT NULL DEFAULT 0,    -- favourite (★): never removed by the retention
     age_from REAL                       -- when its age starts to count if not at t_end (see _migrate, set_kept)
 );
@@ -296,9 +296,9 @@ class LogStore:
             w.append("mode = ?"); a.append(str(flt["mode"]))
         if flt.get("band"):                                    # scanner band / preset id kept in the row's extra data
             w.append(f"json_extract({XJ}, '$.band') = ?"); a.append(str(flt["band"]))
-        if flt.get("channel"):                                  # TETRA timeslot / channel id
+        if flt.get("channel"):                                  # timeslot / channel id
             w.append(f"json_extract({XJ}, '$.channel') = ?"); a.append(str(flt["channel"]))
-        if flt.get("group") not in (None, ""):                 # TETRA talkgroup (GSSI)
+        if flt.get("group") not in (None, ""):                 # talkgroup
             w.append(f"CAST(json_extract({XJ}, '$.group') AS TEXT) = ?"); a.append(str(flt["group"]))
         if str(flt.get("kept", "")) in ("0", "1"):
             w.append("kept = ?"); a.append(int(flt["kept"]))

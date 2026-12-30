@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · LoRa — keys, Meshtastic nodes, receiver options and presets. Vanilla JS.
+/* Lizard SDR · LoRa — keys, Meshtastic nodes, receiver options and presets. Vanilla JS.
    Keys are kept in localStorage (key 'lora-debug-keys') and sent to the local server only; the server keeps them in memory. */
 (() => {
 const $ = id => document.getElementById(id);

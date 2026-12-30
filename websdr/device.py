@@ -954,7 +954,7 @@ class DeviceManager:
 
     async def set_bias(self, slot: Slot, on: bool) -> list:
         """Switch the bias tee now, also when nobody uses the receiver.  Returns the apps to start again: those that drive the
-        dongle with a program of their own (TETRA with ``rtl_sdr``, which knows nothing about the bias tee)."""
+        dongle with a program of their own (and so know nothing about the bias tee)."""
         if not slot.has_bias:
             raise ValueError(f"the bias tee of {slot.title} cannot be switched from here")
         if on and not slot.present:

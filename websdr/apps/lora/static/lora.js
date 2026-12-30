@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · LoRa — spectrum, channel waterfall, symbols, SF detector and packets. Vanilla JS. */
+/* Lizard SDR · LoRa — spectrum, channel waterfall, symbols, SF detector and packets. Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

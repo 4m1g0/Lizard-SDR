@@ -43,7 +43,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 MAX_BODY = 512 * 1024
 MAX_PENDING = 16                                                          # calculations queued at the same time, for all browsers
 # Typical bands of the apps in Hz: the page warns when no antenna covers one.  Apps that go everywhere (analyzer, transmitter) have none.
-APP_BANDS = {"fm": (87.5e6, 108e6), "tetra": (380e6, 400e6), "adsb": (1089e6, 1091e6), "aprs": (144.79e6, 144.81e6), "ism": (433.05e6, 434.79e6),
+APP_BANDS = {"fm": (87.5e6, 108e6), "adsb": (1089e6, 1091e6), "aprs": (144.79e6, 144.81e6), "ism": (433.05e6, 434.79e6),
              "lora": (863e6, 870e6), "sat": (137e6, 138e6), "ais": (161.95e6, 162.05e6), "sonde": (400e6, 406e6), "radiosonde": (400e6, 406e6)}
 
 

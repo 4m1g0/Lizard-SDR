@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · LoRa — pictures of LR-FHSS: live hops around the channel, the hops of one packet, and one hop bit by bit.  Vanilla JS; the list and the
+/* Lizard SDR · LoRa — pictures of LR-FHSS: live hops around the channel, the hops of one packet, and one hop bit by bit.  Vanilla JS; the list and the
    fields are in packets.js, the messages come from lora.js. */
 (() => {
 const $ = id => document.getElementById(id);

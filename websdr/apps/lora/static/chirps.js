@@ -1,5 +1,5 @@
 'use strict';
-/* WebSDR · LoRa — educational chirp view: high-resolution spectrogram of the packet's real IQ, with layers
+/* Lizard SDR · LoRa — educational chirp view: high-resolution spectrogram of the packet's real IQ, with layers
    (symbols, phases, values, ideal chirp), dechirp, zoom/pan, tooltip and PNG export. Vanilla JS. */
 (() => {
 const $ = id => document.getElementById(id);

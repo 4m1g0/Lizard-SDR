@@ -1,4 +1,4 @@
-"""WebSDR shell: app menu, device info, activation API, one token check for everything."""
+"""Lizard SDR shell: app menu, device info, activation API, one token check for everything."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +11,7 @@ from aiohttp import web
 from .notify import TelegramError, TelegramNotifier
 from .settings import Settings
 
-COOKIE = "tetra_token"                 # same cookie name as the standalone TETRA server
+COOKIE = "websdr_token"
 STATIC_DIR = Path(__file__).parent / "static"
 APPS_KEY = web.AppKey("apps")
 MANAGER_KEY = web.AppKey("manager")
@@ -86,7 +86,7 @@ def _devices(manager) -> dict:
     for d in info["devices"]:
         dup = bool(d["serial"]) and d["kind"] == "rtl" and count[d["serial"]] > 1
         slot = manager.slot(d["id"])
-        if d["owner"] and d["center_hz"] is None and slot.lease is not None:        # TETRA drives rtl_sdr by itself
+        if d["owner"] and d["center_hz"] is None and slot.lease is not None:        # an app that drives the dongle by itself
             mhz = slot.lease.app.status().get("freq_mhz")
             d = {**d, "center_hz": mhz * 1e6 if mhz else None}
         devs.append({**d, "state": "busy" if d["owner"] else ("free" if d["present"] else "absent"),

@@ -22,8 +22,8 @@ function banner(msg, ms) {
   clearTimeout(bannerTimer); if (msg && ms) bannerTimer = setTimeout(() => banner(''), ms);
 }
 const presetById = (id) => S.presets.find((p) => p.id === id);
-const bandName = (id) => id === 'tetra' ? 'TETRA' : id === 'dmr' ? 'DMR' : id === 'custom' ? 'Custom' : (presetById(id) || {}).short || id || '';
-const bandOf = (r) => (r.extra || {}).band || (r.source === 'tetra' ? 'tetra' : '');
+const bandName = (id) => id === 'dmr' ? 'DMR' : id === 'custom' ? 'Custom' : (presetById(id) || {}).short || id || '';
+const bandOf = (r) => (r.extra || {}).band || '';
 
 /* ---------------------------------------------------------------- websocket */
 function connect() {
@@ -340,8 +340,8 @@ function updateRow(r) {
   S.rows.set(r.id, r);
   const i = S.feed.findIndex((x) => x.id === r.id);
   if (i >= 0) S.feed[i] = r;
-  else if (r.source === 'tetra' || r.source === 'dmr') { S.feed.push(r); S.feed.sort((a, b) => b.t_start - a.t_start); S.feed.length = Math.min(S.feed.length, 100); }   // TETRA rows are created by the TETRA tab
-  if (i >= 0 || r.source === 'tetra' || r.source === 'dmr') renderFeed();
+  else if (r.source === 'dmr') { S.feed.push(r); S.feed.sort((a, b) => b.t_start - a.t_start); S.feed.length = Math.min(S.feed.length, 100); }   // these rows are created by the DMR tab
+  if (i >= 0 || r.source === 'dmr') renderFeed();
   document.querySelectorAll(`#logRows [data-id="${r.id}"]`).forEach((el) => { const t = document.createElement('div'); t.innerHTML = rowHtml(r); el.replaceWith(t.firstChild); });
   attachPlayer($('logRows'));
 }

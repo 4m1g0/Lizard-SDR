@@ -311,45 +311,10 @@ def test_without_soapy_there_is_nothing(monkeypatch):
     assert backends.list_soapy_devices(["driver=x"]) == [] and not backends.tools_available("soapy")
 
 
-# ------------------------------------------------------------------ TETRA on a shared dongle, DMR calls in the log
-def test_tetra_shares_an_rtl_dongle_and_works_alone_without_sharing(monkeypatch):
-    from websdr.apps.tetra import app as tmod
-    from websdr.device import Slot, SyntheticDevice
-
-    async def go():
-        m = DeviceManager(slots=[Slot("rtl0", "rtl", "RTL", lambda: SyntheticDevice(seed=1), index=0)], sharing=True)
-        m.slots[0].ppm = 5
-        tetra, fm = tmod.TetraApp(m), FmApp(m, rewind_minutes=0)
-        await tetra.activate(freq_mhz=420.1, ppm=1)
-        await asyncio.sleep(0.6)
-        raw = m.slots[0].tuner.raw
-        assert raw.ppm == 6 and raw.sample_rate == 1_800_000 and tetra.worker.error is None
-        await fm.activate(center_hz=420.4e6)
-        assert len(m.slots[0].leases) == 2 and raw.sample_rate == 2_400_000             # widened for both
-        await asyncio.sleep(0.8)
-        assert tetra.status()["running"] and tetra.worker.error is None and fm.status()["running"]
-        await tetra.deactivate(); await fm.deactivate()
-        assert not raw._is_open
-        seen = {}
-
-        class Worker:
-            error = None
-            def __init__(self, hub, **kw): seen.update(kw)
-            def start(self): pass
-            def stop(self): pass
-            def join(self, timeout=None): pass
-            def is_alive(self): return True
-        monkeypatch.setattr(tmod.tserver, "RadioWorker", Worker)
-        m.sharing = False
-        await tetra.activate(freq_mhz=420.1, ppm=1)
-        assert seen["sdr_device"] is None and seen["ppm"] == 6                          # as always: its own rtl_sdr
-        await tetra.deactivate()
-    run(go())
-
-
+# ------------------------------------------------------------------ DMR calls in the log
 def test_dmr_calls_reach_the_scanner_log(tmp_path):
     from websdr.apps.scanner.app import ScannerApp
-    from tetra_sdr.web.server import synth_speech
+    from speech import synth_speech
 
     async def go():
         a = ScannerApp(DeviceManager.demo(1), demo=True, base_dir=tmp_path)

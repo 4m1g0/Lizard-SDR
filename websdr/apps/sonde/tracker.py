@@ -244,7 +244,7 @@ def to_gpx(s: Sonde) -> str:
     wp = "".join(f'<wpt lat="{q["lat"]:.5f}" lon="{q["lon"]:.5f}"><ele>{q.get("alt", 0):.0f}</ele><name>{n}</name></wpt>\n'
                  for n, q in (("Burst", s.burst), ("Predicted landing (estimate)", s.landing)) if q)
     pts = "".join(f'<trkpt lat="{p[1]:.5f}" lon="{p[2]:.5f}"><ele>{p[3]:.1f}</ele><time>{iso(p[0])}</time></trkpt>\n' for p in s.track)
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="WebSDR" xmlns="http://www.topografix.com/GPX/1/1">\n'
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Lizard SDR" xmlns="http://www.topografix.com/GPX/1/1">\n'
             f"{wp}<trk><name>{name}</name><trkseg>\n{pts}</trkseg></trk>\n</gpx>\n")
 
 

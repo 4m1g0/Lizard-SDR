@@ -20,7 +20,7 @@ import threading
 from ctypes import c_char_p, c_double, c_float, c_int, c_int64, c_uint32, c_void_p
 from pathlib import Path
 
-from tetra_sdr.codec import find_compiler
+from ..compiler import find_compiler
 
 log = logging.getLogger("websdr.native")
 
@@ -63,14 +63,6 @@ API = {
     "lrfhss": {
         "lrfhss_viterbi": (c_int, [c_void_p, c_int64, c_int, c_int, c_void_p, c_int, c_void_p]),
         "lrfhss_sync": (c_int, [c_void_p, c_int64, c_int64, c_int64, c_int64, c_void_p, c_void_p]),
-    },
-    "tetra": {
-        "tetra_mix": (None, [c_void_p, c_int64, c_double, c_double, c_void_p]),
-        "tetra_decimate": (None, [c_void_p, c_int64, c_int64, c_void_p, c_int64, c_void_p]),
-        "tetra_search": (c_int64, [c_void_p, c_int64, c_int, c_void_p, c_void_p, c_void_p, c_int, c_void_p, c_int64]),
-        "tetra_scramble": (None, [c_void_p, c_int64, c_uint32, c_void_p]),
-        "tetra_decode": (c_int, [c_void_p, c_int64, c_uint32, c_int64, c_void_p, c_int64, c_void_p, c_void_p]),
-        "tetra_nearest": (c_int, [c_void_p, c_int, c_uint32, c_void_p]),
     },
 }
 ON = os.environ.get("WEBSDR_NATIVE", "1") != "0"

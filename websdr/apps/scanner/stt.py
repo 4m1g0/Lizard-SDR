@@ -224,8 +224,8 @@ class Job(NamedTuple):
     path: str                   # absolute
     rate: int
     duration_s: float
-    store: object = None        # the LogStore of the row (default: the service's own); the TETRA tab shares this service
-    always: bool = False        # transcribe even when the scanner's own "transcribe" switch is off (TETRA has its own)
+    store: object = None        # the LogStore of the row (default: the service's own)
+    always: bool = False        # transcribe even when the scanner's own "transcribe" switch is off
 
 
 class SttService:
@@ -236,9 +236,9 @@ class SttService:
 
     def __init__(self, store, get_cfg, on_update=None, factory=select_transcriber, clock=time.monotonic) -> None:
         self.store, self.get_cfg, self.on_update, self.factory, self.clock = store, get_cfg, on_update, factory, clock
-        self.listeners = [on_update] if on_update else []      # row-changed callbacks (the scanner and the TETRA tab)
+        self.listeners = [on_update] if on_update else []      # row-changed callbacks (the scanner)
         self.stores = [store]                                  # every log that may have rows waiting for the model
-        self.demand = []                                       # extra "I need the model" predicates (e.g. TETRA transcription on)
+        self.demand = []                                       # extra "I need the model" predicates
         self._q: collections.deque[Job] = collections.deque()
         self._cv = threading.Condition()
         self._stop = False
@@ -379,7 +379,7 @@ class SttService:
                 p = st.abs(r["path"])
                 if p is not None and p.exists():
                     st.set_status(r["id"], "pending")
-                    self.submit(Job(r["id"], str(p), r["rate"], r["duration_s"], st, r.get("source") == "tetra"))
+                    self.submit(Job(r["id"], str(p), r["rate"], r["duration_s"], st))
 
     def _run(self) -> None:
         while True:

@@ -11,7 +11,6 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from websdr import cli
 from websdr.apps.base import SdrApp
-from websdr.apps.tetra.app import TetraApp
 from websdr.device import DeviceError, DeviceManager, RtlTcpDevice, SyntheticDevice
 from websdr.server import create_shell
 
@@ -275,42 +274,9 @@ def test_shell_token_enforced_once_with_cookie():
         assert (await c.get("/a/")).status == 401
         assert (await c.get("/api/apps?token=wrong")).status == 401
         r = await c.get("/?token=s3cret")
-        assert r.status in (200, 503) and "tetra_token" in r.cookies
+        assert r.status in (200, 503) and "websdr_token" in r.cookies
         assert (await c.get("/api/apps")).status == 200        # cookie now carries auth
         assert (await (await c.get("/a/")).text()) == "hello a"
-        await c.close()
-    run(go())
-
-
-# ------------------------------------------------------------------------------------------- TETRA app
-
-def test_tetra_app_start_stop_demo():
-    async def go():
-        m = DeviceManager(lambda: SyntheticDevice(realtime=False))
-        t = TetraApp(m)
-        other = FakeApp(m, "other", [])
-        c = await shell_client([t, other], m)
-        st = await (await c.get("/tetra/api/status")).json()
-        assert st["running"] is False and st["freq_mhz"] is None
-        ws = await c.ws_connect("/tetra/ws")                 # works with nothing running
-        msg = await asyncio.wait_for(ws.receive_json(), 5)
-        assert msg["type"] == "state"
-        await ws.close()
-        assert (await c.post("/tetra/api/start", json={"freq_mhz": 5, "demo": False})).status == 400
-        r = await c.post("/tetra/api/start", json={"demo": True})
-        st = await r.json()
-        assert st["running"] is True and st["source"] == "demo"
-        assert m.owner is t
-        apps = {x["id"]: x for x in await (await c.get("/api/apps")).json()}
-        assert apps["tetra"]["active"] and apps["tetra"]["running"]
-        assert (await (await c.get("/tetra/api/state")).json())["channels"] is not None
-        await c.post("/api/apps/other/activate")             # preemption stops the TETRA worker
-        assert m.owner.id == "other"
-        assert (await (await c.get("/tetra/api/status")).json())["running"] is False
-        assert t.worker is None
-        await c.post("/tetra/api/start", json={"demo": True})
-        r = await c.post("/tetra/api/stop")
-        assert (await r.json())["running"] is False and m.owner is None
         await c.close()
     run(go())
 

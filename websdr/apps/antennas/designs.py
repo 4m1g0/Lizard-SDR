@@ -306,7 +306,7 @@ def moxon(p, lam, f):
     D.extra = [([[0, 0, 0], [E, 0, 0]], "boom")]
     D.notes = ["Direct 50 ohm feed at the centre of the driven element, with a 1:1 choke.",
                "Very good front-to-back ratio in a small size; no metal boom correction is needed on a plastic or wooden frame.",
-               "Vertical mounting suits FM voice, AIS and TETRA; the pattern is then a wide cardioid in azimuth."]
+               "Vertical mounting suits FM voice and AIS; the pattern is then a wide cardioid in azimuth."]
     if not -6 <= x <= -2:
         D.warnings.append("The wire diameter is outside the range of the Moxon formulas (1e-6 to 1e-2 wavelengths).")
     return D
@@ -707,7 +707,7 @@ PRESETS = [                                                              # want:
     ("fm", "FM broadcast", 98e6, 87.5e6, 108e6, "any", "horizon"), ("air", "Airband", 127e6, 118e6, 137e6, "V", "horizon"),
     ("meteor", "NOAA / Meteor satellites 137", 137.5e6, 137e6, 138e6, "R", "sky"), ("2m", "2 m amateur band", 145e6, 144e6, 146e6, "V", "horizon"),
     ("aprs", "APRS 144.8", 144.8e6, 144.75e6, 144.85e6, "V", "horizon"), ("iss", "ISS / amateur satellites 145.8", 145.8e6, 145.79e6, 146e6, "any", "sky"),
-    ("ais", "AIS 162", 162e6, 161.95e6, 162.05e6, "V", "horizon"), ("tetra", "TETRA 380-400", 390e6, 380e6, 400e6, "V", "horizon"),
+    ("ais", "AIS 162", 162e6, 161.95e6, 162.05e6, "V", "horizon"),
     ("sonde", "Radiosondes 403", 403e6, 400e6, 406e6, "V", "both"), ("ism433", "ISM 433", 433.92e6, 433.05e6, 434.79e6, "any", "horizon"),
     ("70cm", "70 cm amateur band", 435e6, 430e6, 440e6, "V", "horizon"), ("pmr", "PMR446", 446.1e6, 446e6, 446.2e6, "V", "horizon"),
     ("lora868", "LoRa / ISM 868", 868e6, 863e6, 870e6, "V", "horizon"), ("lora915", "LoRa / ISM 915", 915e6, 902e6, 928e6, "V", "horizon"),
