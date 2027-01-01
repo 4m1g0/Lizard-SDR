@@ -216,3 +216,7 @@ body{height:100dvh}
   .devchip{min-width:38px;padding:4px 5px}
   .more{padding:0 6px}
 }
+
+/* source of the floating window (picture in picture): it has to be in the page, but it is not for looking at */
+.floatsrc{position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+#float[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}

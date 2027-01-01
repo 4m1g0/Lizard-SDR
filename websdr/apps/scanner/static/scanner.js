@@ -31,9 +31,12 @@ function connect() {
   u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = S.ws = new WebSocket(u);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { $('dot').classList.add('on'); S.nextT = 0; if ($('monitor').checked) send({type: 'monitor', on: true}); };
-  ws.onclose = () => { $('dot').classList.remove('on'); setTimeout(connect, 2000); };
+  ws.onopen = () => { $('dot').classList.add('on'); S.nextT = 0; if ($('monitor').checked) send({type: 'monitor', on: true}); if (S.lost) { S.lost = false; reloadFeed(); } };
+  ws.onclose = () => { if (S.ws !== ws) return; $('dot').classList.remove('on'); S.lost = true; setTimeout(connect, 2000); };      // what arrives meanwhile is asked for later
+  S.heard = Date.now();
   ws.onmessage = (e) => {
+    if (S.ws !== ws) return;
+    S.heard = Date.now();
     if (typeof e.data !== 'string') {
       const dv = new DataView(e.data), t = dv.getUint8(0);
       if (t === 83) onSpectrum(dv, e.data); else if (t === 65) onAudio(dv, e.data);
@@ -48,6 +51,10 @@ function connect() {
     else if (m.type === 'error') banner(m.message, 6000);
   };
 }
+setInterval(() => {                                                      // while it scans the state comes every moment: silence is a connection that died without notice
+  if (!S.ws || S.ws.readyState !== 1 || !(S.state && S.state.running) || Date.now() - S.heard < 15000) return;
+  const old = S.ws; $('dot').classList.remove('on'); S.lost = true; connect(); old.close();
+}, 5000);
 const send = (o) => S.ws && S.ws.readyState === 1 && S.ws.send(JSON.stringify(o));
 function onConfig(m) {
   S.cfg = m.config; S.presets = m.presets; S.estimate = m.estimate;
