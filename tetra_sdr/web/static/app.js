@@ -30,7 +30,14 @@ function connect() {
   const ws = new WebSocket(u.href);
   ws.binaryType = 'arraybuffer';
   S.ws = ws;
-  ws.onopen = () => { S.retry = 0; setConn(true); };
+  ws.onopen = () => {
+    S.retry = 0; setConn(true);
+    S.gen = 0;                                   // the server counts from the beginning for each connection: the old number would discard all the sound
+    const p = S.state && S.state.player;         // it was connected before: go on with the same channel
+    if (!p) return;
+    send({ type: 'auto', enabled: !!p.auto, silence: p.auto_silence || 5 });
+    if (p.channel) { send({ type: 'select', channel: p.channel, from: 'live' }); if (p.paused) send({ type: 'pause', paused: true }); } else send({ type: 'stop' });
+  };
   ws.onclose = () => {
     setConn(false); flushAudio();
     const wait = Math.min(10000, 500 * 2 ** S.retry++);
@@ -339,7 +346,7 @@ function autoEnableAudio() {
   };
   for (const ev of ['pointerdown', 'keydown', 'touchstart']) addEventListener(ev, arm, true);
 }
-autoEnableAudio();
+addEventListener('load', () => setTimeout(autoEnableAudio));          // after the shell has put its mixer and its background player in this page
 $('bBack10').onclick = () => send({ type: 'back', seconds: 10 });
 $('bBack30').onclick = () => send({ type: 'back', seconds: 30 });
 $('bLive').onclick = () => send({ type: 'live' });
