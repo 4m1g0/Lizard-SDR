@@ -7,6 +7,7 @@ to the hub. Spurts are split every 25 s so the re-decode cost stays bounded.
 """
 from __future__ import annotations
 
+import itertools
 import queue
 import threading
 
@@ -19,6 +20,8 @@ MAX_SPURT_SECONDS = 25.0
 REDECODE_FRAMES = 10        # ~0.6 s of new frames between incremental decodes
 MIN_FRAMES = 4              # ignore blips shorter than ~0.25 s
 BAD_LIMIT = 0.5
+
+_IDS = itertools.count(1)   # never repeated while the server runs: a radio that starts again must not reuse the names of earlier calls
 
 
 class _Spurt:
@@ -49,7 +52,6 @@ class LiveVoice:
         self._split_from: dict = {}
         self._lock = threading.Lock()
         self._jobs: queue.Queue = queue.Queue()
-        self._counter = 0
         self._stop = False
         self._worker = threading.Thread(target=self._run, name="live-voice", daemon=True)
         self._worker.start()
@@ -65,13 +67,12 @@ class LiveVoice:
             self._close(key)
             sp = None
         if sp is None:
-            self._counter += 1
             tn = int(key[0]) if isinstance(key, tuple) else int(key)
             start = t
             prev = self._split_from.pop(key, None)
-            if prev is not None:       # continuation of a split spurt: keep the audio timeline contiguous
+            if prev is not None and t - prev < 2 * GAP_SECONDS:       # continuation of a split spurt: keep the audio timeline contiguous
                 start = prev
-            sp = _Spurt(f"{tn}-{self._counter}", tn, key, start)
+            sp = _Spurt(f"{tn}-{next(_IDS)}", tn, key, start)
             self._open[key] = sp
         sp.frames.append(type4)
         sp.last_t = t

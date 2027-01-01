@@ -39,12 +39,16 @@ function connect() {
     if (p.channel) { send({ type: 'select', channel: p.channel, from: 'live' }); if (p.paused) send({ type: 'pause', paused: true }); } else send({ type: 'stop' });
   };
   ws.onclose = () => {
+    if (S.ws !== ws) return;                     // already replaced by another
     setConn(false); flushAudio();
     const wait = Math.min(10000, 500 * 2 ** S.retry++);
     setTimeout(connect, wait);
   };
   ws.onerror = () => ws.close();
+  S.heard = Date.now();
   ws.onmessage = (e) => {
+    if (S.ws !== ws) return;
+    S.heard = Date.now();
     if (typeof e.data !== 'string') return onAudio(e.data);
     const m = JSON.parse(e.data);
     if (m.type === 'state') onState(m);
@@ -313,6 +317,12 @@ function renderPlayer(m) {
   $('autoOn').checked = !!p.auto;
 }
 
+// floating window of the shell: the channel, who talks and the last thing that was said
+window.nowPlaying = () => {
+  const p = S.state && S.state.player, ch = p && p.channel && S.state.channels.find((c) => c.id === p.channel), call = ch && ch.call;
+  return [ch ? (ch.label || ch.id) + (call && call.group ? ` · ${call.group}` : '') : 'Waiting', window.lastSaid ? window.lastSaid() : ''];
+};
+
 /* ---------- calls & feed ---------- */
 function renderCalls(calls) {
   // the server already sends the calls newest first
@@ -362,6 +372,10 @@ $('autoSec').onchange = sendAuto;
 setInterval(() => { if (S.state) S.state.channels.forEach(drawTimeline); }, 250);
 setInterval(updateAudioUi, 1000);
 connect();
+setInterval(() => {                              // the state comes every second: a long silence is a connection that died without notice
+  if (S.ws.readyState !== 1 || Date.now() - S.heard < 12000) return;
+  const old = S.ws; setConn(false); flushAudio(); connect(); old.close();
+}, 3000);
 // the player is fixed at the bottom and grows when it wraps: keep the end of the page reachable
 new ResizeObserver(() => { document.body.style.paddingBottom = ($('player').offsetHeight + 16) + 'px'; }).observe($('player'));
 

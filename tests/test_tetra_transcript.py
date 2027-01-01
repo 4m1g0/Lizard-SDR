@@ -86,6 +86,48 @@ def test_hook_does_not_touch_the_hub(tmp_path):
     assert carrier_hz(types.SimpleNamespace(carrier="demo")) == 0
 
 
+def test_calls_after_the_radio_starts_again_are_not_taken_for_earlier_ones(tmp_path):
+    from tetra_sdr.web import live
+    clock, hub, store, svc, hook, tr = setup(tmp_path)
+
+    class Speech:
+        def decode(self, frames):
+            return voice(len(frames) * 0.06), 0.0
+    for n in (1, 2):
+        lv = live.LiveVoice(hub, Speech(), t0=clock[0])
+        for i in range(40):
+            lv.frame((1, 0), np.zeros(4), i * 0.06)
+        lv.stop()
+        clock[0] += 60
+        assert hook.poll(now=clock[0]) == 1 and store.query()[1] == n
+    assert len(hub.buffer("TS1").timeline(0)) == 2
+
+
+def test_stop_and_start_at_once_keeps_transcribing(tmp_path):
+    clock, hub, store, svc, hook, tr = setup(tmp_path)
+    hook.poll_s = 0.3
+    hook.start()
+    time.sleep(0.05)
+    hook.stop()
+    hook.start(since=clock[0] - 100)
+    hub.publish_audio(1, "x", clock[0], voice(2.0), final=True)
+    clock[0] += 10
+    time.sleep(1.2)
+    hook.stop()
+    assert store.query()[1] == 1
+
+
+def test_a_long_session_does_not_log_old_calls_again(tmp_path):
+    clock, hub, store, svc, hook, tr = setup(tmp_path)
+    for i in range(20):
+        hub.publish_audio(1, f"c{i}", clock[0] + 3 * i, voice(2.0), final=True)
+    assert hook.poll(now=clock[0] + 100) == 20
+    hook.seen |= {("TS1", f"gone{i}") for i in range(6000)}
+    assert hook.poll(now=clock[0] + 100) == 0
+    assert len(hook.seen) == 20
+    assert hook.poll(now=clock[0] + 100) == 0 and store.query()[1] == 20
+
+
 # ------------------------------------------------------------------------------------------------- API and sharing
 import asyncio
 

@@ -394,6 +394,7 @@ class DemoSource(threading.Thread):
         self.hub, self.speed = hub, speed
         self._stop_flag = threading.Event()
         self._call_id = 100
+        self._run = next(_live._IDS)             # calls of an earlier start keep their names
 
     def stop(self) -> None:
         self._stop_flag.set()
@@ -419,7 +420,7 @@ class DemoSource(threading.Thread):
             base = time.time()
             plan = [dict(tn=tn, group=g, talker=tk, start=base + s / self.speed, dur=d, enc=enc,
                          audio=None if enc else synth_speech(d, f0, seed=cycle * 10 + i),
-                         call_id=self._next_id(), sid=f"demo-{cycle}-{i}", sent=0, state=0)
+                         call_id=self._next_id(), sid=f"demo-{self._run}-{cycle}-{i}", sent=0, state=0)
                     for i, (tn, g, tk, s, d, enc, f0) in enumerate(self.SCENARIO)]
             sds_at = base + 16.0 / self.speed
             sds_done = False

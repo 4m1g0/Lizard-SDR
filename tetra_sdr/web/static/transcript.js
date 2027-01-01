@@ -100,23 +100,44 @@
   }
 
   /* ---- live updates */
+  const logShown = () => !$('transcriptView').classList.contains('vhide');
+  function onRow(row) {
+    const known = L.has(row.id) || T.rows.has(row.id);
+    L.set(row.id, row);
+    if (L.size > 200) for (const r of [...L.values()].sort((a, b) => a.t_start - b.t_start).slice(0, 100)) L.delete(r.id);
+    if (!known) T.total++;
+    if (logShown()) { T.rows.set(row.id, row); render(); return; }               // the whole log is loaded again when it is opened
+    if (!known) { const b = $('trBadge'); b.textContent = (+b.textContent || 0) + 1; }
+    renderLive();
+  }
+  async function resync() {                                                      // what arrived while there was no connection
+    await loadLive();
+    if (logShown() && T.offset === 0) await load();
+  }
+  let sock = null, heard = 0;
   function connect() {
     const u = new URL(url('/ws'), location.href);
     u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(u.href);
+    const ws = sock = new WebSocket(u.href);
+    heard = Date.now();
+    ws.onopen = resync;
     ws.onmessage = (e) => {
+      heard = Date.now();
       const m = JSON.parse(e.data);
-      if (m.type === 'state') setState(m);
-      else if (m.type === 'row') {
-        const known = T.rows.has(m.row.id);
-        T.rows.set(m.row.id, m.row); L.set(m.row.id, m.row);
-        if (!known) { T.total++; if ($('transcriptView').classList.contains('vhide')) { const b = $('trBadge'); b.textContent = (+b.textContent || 0) + 1; } }
-        render();
-      }
+      if (m.type === 'state') setState(m); else if (m.type === 'row') onRow(m.row);
     };
-    ws.onclose = () => setTimeout(connect, 3000);
+    ws.onclose = () => { if (sock === ws) { sock = null; setTimeout(connect, 3000); } };
     ws.onerror = () => ws.close();
   }
+  // The server says something every 10 s. A phone that changes network or sleeps can be left with a connection that looks open and is dead.
+  function watch() {
+    if (!sock || Date.now() - heard < 25000) return;
+    const old = sock; sock = null; old.close(); connect();
+  }
+  setInterval(watch, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { watch(); loadLive(); } });
+
+  window.lastSaid = () => { const r = [...L.values()].filter((x) => x.text).sort((a, b) => b.t_start - a.t_start)[0]; return r ? r.text : ''; };
 
   /* ---- interactions */
   $('trOn').addEventListener('change', async (e) => {
@@ -141,6 +162,6 @@
   $('trAudio').addEventListener('ended', () => { T.playing = null; render(); });
 
   if (location.hash === '#transcript') document.querySelector('#viewTabs [data-view="transcriptView"]').click();   // deep link
-  load(); loadLive(); connect();
+  load(); connect();
   setInterval(() => { if (['downloading', 'installing', 'loading', 'offline'].includes(T.state.state)) fetch(url('/state')).then((r) => r.json()).then(setState).catch(() => {}); }, 1500);
 })();

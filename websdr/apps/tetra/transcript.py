@@ -32,6 +32,7 @@ log = logging.getLogger("websdr.tetra.transcript")
 
 SETTLE_S = 3.0          # a segment counts as finished when it is flagged final, or this long after its last audio
 MIN_S = 1.0
+BEAT_S = 10.0
 TETRA_RATE = 8000
 SETTINGS_FILE = "tetra.json"
 
@@ -51,6 +52,7 @@ class TetraTranscript:
         self._enabled: bool | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._polling = threading.Lock()
         self._since = time.time()               # only calls from now on (not the backlog of an already running hub)
         self._clients: set = set()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -91,17 +93,17 @@ class TetraTranscript:
             self._stt = self.get_stt()
             self._stt.add_listener(self._on_stt_row)
             self._stt.demand.append(lambda: self.active and self.is_enabled())
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._run, name="tetra-transcript", daemon=True)
+        if self._thread is None or not self._thread.is_alive() or self._stop.is_set():      # one that was told to stop may still be alive
+            self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(self._stop,), name="tetra-transcript", daemon=True)
             self._thread.start()
 
     def stop(self) -> None:
         self.active = False
         self._stop.set()
 
-    def _run(self) -> None:
-        while not self._stop.wait(self.poll_s):
+    def _run(self, stop: threading.Event) -> None:
+        while not stop.wait(self.poll_s):
             try:
                 if self.is_enabled():
                     self.poll()
@@ -111,14 +113,19 @@ class TetraTranscript:
     # ---- reading the hub
     def poll(self, now: float | None = None) -> int:
         """Handle every finished segment not seen yet; returns how many were logged."""
+        with self._polling:
+            return self._poll(now)
+
+    def _poll(self, now: float | None) -> int:
         now = self.hub.wall() if now is None else now
-        n = 0
+        n, kept = 0, set()
         for ch in self.hub.channel_ids():
             buf = self.hub.buffer(ch)
             if buf is None:
                 continue
             for seg in buf.timeline(self._since - 1.0):
                 key = (ch, seg["sid"])
+                kept.add(key)
                 if key in self.seen or not seg["ok"]:
                     continue
                 if not (seg["final"] or now - seg["end"] >= self.settle_s):
@@ -128,7 +135,7 @@ class TetraTranscript:
                     continue
                 n += self._handle(ch, buf, seg)
         if len(self.seen) > 5000:
-            self.seen = set(list(self.seen)[-2500:])
+            self.seen &= kept                   # forget only the calls that the hub no longer has: the others would be logged again
         return n
 
     def _handle(self, ch: str, buf, seg: dict) -> int:
@@ -325,11 +332,17 @@ class TetraTranscript:
         await ws.prepare(request)
         self._loop = asyncio.get_running_loop()
         self._clients.add(ws)
+
+        async def beat():                       # the page takes a long silence for a dead connection and opens another
+            while True:
+                await ws.send_str(json.dumps({"type": "state", **self.state()}))
+                await asyncio.sleep(BEAT_S)
+        task = asyncio.ensure_future(beat())
         try:
-            await ws.send_str(json.dumps({"type": "state", **self.state()}))
             async for msg in ws:
                 if msg.type in (WSMsgType.ERROR, WSMsgType.CLOSE):
                     break
         finally:
+            task.cancel()
             self._clients.discard(ws)
         return ws
