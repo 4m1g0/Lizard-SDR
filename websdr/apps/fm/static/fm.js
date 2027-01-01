@@ -546,6 +546,8 @@ renderBm(); fillVfo(); fillHw(); fillSignal(); audioUi(); setConn();
 $('audioHint').classList.add('hidden');
 prepWf(); connect();
 
+window.nowPlaying = () => [fmtMHz(S.vfo.freq_hz, 3) + ' MHz', (S.rds && S.rds.rt) || rdsPs()];      // floating window of the shell
+
 /* hooks for rewind.js */
 window.FM = {S, send, tune, flushTune, snap, xToF, fToX, fitCanvas, LUT, clamp, wf, wctx, prepWf, drawSpec, drawAxis, updateVfoBox, isSsb,
              setDragging: v => { dragging = v; }, token: TOKEN};

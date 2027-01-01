@@ -10,6 +10,8 @@ more; several applications can share one). Try all of this without hardware: `we
 * **Listening with the phone in the pocket**: while an application sounds, the phone shows the notification of a music player and the sound
   goes on with the browser in the background or the screen off. Its pause button silences the page. If the phone still stops it, set the
   battery use of the browser to *Unrestricted* in the settings of Android.
+  When another application plays a video or a voice message, the phone gives the sound to it and stops the radio. To hear both, press **⧉**
+  before leaving: a small floating window shows what is being heard and keeps the radio alive. It closes if the screen is turned off.
 * **Header of each pane**: its receiver (click to change it), mute 🔊, solo **S**, ear (**L+R** / **L** / **R**, to follow two channels
   at once), hide the controls, protect 🔒, show only this one, close. Transmit has no "hide the controls": STOP is among them.
 * **Second receiver** in the ⋮ menu opens another copy of the application (up to 3 extra).

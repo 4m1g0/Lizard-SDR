@@ -253,7 +253,7 @@ function solo(id) {
    Phones freeze a page that is not in front, and its sockets die, unless it plays media. Web Audio does not count: it gets no notification.
    So while an application sounds, an <audio> element plays a loop that cannot be heard. It brings the notification of a music player, with its
    pause button, and keeps the page alive. The loop is 50 Hz at -66 dBFS and not pure silence, which browsers treat as "not playing". */
-const BG = { on: /Android|iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), held: false, want: false, el: null };
+const BG = { on: /Android|iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), held: false, want: false, el: null, user: false, cut: false, video: null };
 function quietLoop() {                                                        // 10 s: the notification needs more than 5
   const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n * 2));
   const text = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
@@ -272,21 +272,66 @@ function holdSound(held) {                                                    //
   for (const a of S.apps) applyMix(a.id);
   if (held && !document.hidden) offerSound();
 }
-function offerSound() { if (BG.note) BG.note.remove(); BG.note = toast('The sound is paused.', { action: 'Resume', ms: 60000, onAction: () => { holdSound(false); syncBackground(); } }); }
+/* Another application that plays (a video, a voice message) takes the sound from the phone: the browser pauses ours, and without it the page is
+   frozen. A page with a floating window (picture in picture) is never frozen, and Web Audio goes on next to the other application: `cut`. */
+const floating = () => !!BG.video && document.pictureInPictureElement === BG.video;
+function floatText() {
+  return soundingApps().flatMap((a) => {
+    let lines = [];
+    try { lines = frameFor(a.id).contentWindow.nowPlaying?.() || []; } catch (e) { /* loading */ }
+    return [a.title, ...lines];
+  });
+}
+function drawFloat(g) {
+  const [title = 'Lizard SDR', big = '', ...rest] = floatText(), W = 480, words = rest.join(' ').split(' ');
+  g.fillStyle = '#0f1318'; g.fillRect(0, 0, W, 270);
+  g.fillStyle = '#8b97a8'; g.font = '26px system-ui'; g.fillText(title, 24, 46, W - 48);
+  g.fillStyle = '#4cc2ff'; g.font = '600 50px system-ui'; g.fillText(big, 24, 112, W - 48);
+  g.fillStyle = '#e6ebf2'; g.font = '28px system-ui';
+  for (let y = 160, line = ''; y < 262 && (words.length || line); y += 36) {
+    while (words.length && (!line || g.measureText(`${line} ${words[0]}`).width < W - 48)) line = line ? `${line} ${words.shift()}` : words.shift();
+    g.fillText(line, 24, y, W - 48); line = '';
+  }
+}
+async function toggleFloat() {
+  if (floating()) { await document.exitPictureInPicture(); return; }
+  if (!BG.video) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), v = BG.video = document.createElement('video');
+    c.width = 480; c.height = 270; drawFloat(g);
+    v.muted = true; v.playsInline = true; v.className = 'floatsrc'; v.srcObject = c.captureStream();
+    document.body.appendChild(v);
+    setInterval(() => { if (floating()) drawFloat(g); }, 1000);
+    v.addEventListener('enterpictureinpicture', renderFloat);
+    v.addEventListener('leavepictureinpicture', () => { if (BG.cut && document.hidden) holdSound(true); renderFloat(); });
+  }
+  try { await BG.video.play(); await BG.video.requestPictureInPicture(); } catch (e) { toast('This browser does not allow the floating window: ' + e.message, { bad: true }); }
+}
+function renderFloat() {
+  $('float').classList.toggle('hidden', !BG.on || !document.pictureInPictureEnabled || !(BG.want || floating()));
+  $('float').setAttribute('aria-pressed', floating());
+}
+$('float').onclick = toggleFloat;
+function offerSound() { if (BG.note) BG.note.remove(); BG.note = toast(BG.cut && !$('float').classList.contains('hidden') ? 'Another application took the sound. To hear both, press ⧉ before leaving.' : 'The sound is paused.', { action: 'Resume', ms: 60000, onAction: () => { holdSound(false); syncBackground(); } }); }
 function syncBackground() {
   if (!BG.on) return;
   const apps = soundingApps();
   BG.want = apps.length > 0;
+  renderFloat();
   if (!BG.want) BG.held = false;
   if (!BG.held && BG.note) { BG.note.remove(); BG.note = null; }
   if (!BG.want || BG.held) { if (BG.el && !BG.el.paused) BG.el.pause(); return; }
   if (!BG.el) {
     const el = BG.el = new Audio(quietLoop()), ms = navigator.mediaSession;
     el.loop = true;
-    el.onpause = () => { if (BG.want && !BG.held) holdSound(true); };
-    el.onplay = () => { if (BG.held) holdSound(false); };
+    el.onpause = () => {
+      if (!BG.want || BG.held) return;
+      BG.cut = !BG.user; BG.user = false;
+      if (!BG.cut || !floating()) holdSound(true);
+    };
+    el.onplay = () => { BG.cut = false; if (BG.held) holdSound(false); };
     const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch (e) { /* not in this browser */ } };
-    if (ms) { on('play', () => el.play()); on('pause', () => el.pause()); on('stop', () => el.pause()); }
+    const byUser = () => { if (el.paused) holdSound(true); else { BG.user = true; el.pause(); } };
+    if (ms) { on('play', () => el.play()); on('pause', byUser); on('stop', byUser); }
   }
   for (const a of S.apps) applyMix(a.id);
   const title = apps.map((a) => a.title).join(' + ');
@@ -294,6 +339,7 @@ function syncBackground() {
     BG.title = title;
     navigator.mediaSession.metadata = new MediaMetadata({ title, artist: 'Lizard SDR' });
   }
+  if (BG.cut && document.hidden) return;                                      // the other application is still playing: do not take the sound back
   if (BG.el.paused) BG.el.play().catch(() => { /* needs a touch first: tried again with the next one */ });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (BG.held) offerSound(); else syncBackground(); } });
