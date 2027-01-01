@@ -10,12 +10,17 @@
   const UP = '#4cc2ff', DOWN = '#ffb84d', EST = '#d58cff', OK = '#3ddc97', MUTE = '#8b97a8', GRID = '#1d2530';
   const MAX_POINTS = 6000, MAX_LOG = 300, OLD = 60;                    // OLD: s without frames before a sonde is drawn faded
   const sondes = new Map(), tracks = new Map(), log = [];              // tracks: serial -> [[t, lat, lon, alt, speed, course, climb, temp, rh, p]]
+  const others = new Map();                                            // what others receive, from SondeHub
+  let past = null, pastFit = false, fetching = null, failed = null;     // past: {f, s, points} a flight of the history on the page
+  const HUB = '#c9b8ff';
   let ws = null, st = null, sel = null, home = null, fitted = false, placed = false, linked = false, errTimer = 0, dirty = true;
   const num = (v, d = 0, unit = '') => v == null ? '—' : Number(v).toFixed(d) + unit;
   const mhz = f => (f / 1e6).toFixed(3);
   const utc = t => new Date(t * 1000).toISOString().slice(11, 19);
   const span = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h';
   const compass = d => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
+  const current = () => past ? past.s : sondes.get(sel) || others.get(sel);
+  const currentTrack = () => past ? past.points : tracks.get(sel) || [];
 
   // ---------------------------------------------------------------- map
   const opts = Object.assign({labels: true, follow: false}, load('sonde.opts', {}));
@@ -24,9 +29,14 @@
   WsdrMap.bindTiles(map, $('tilesOn'));
   const icon = map._icon.bind(map);
   map._icon = (g, m) => {
-    if (!['balloon', 'burst', 'landing'].includes(m.kind)) return icon(g, m);
+    if (!['balloon', 'burst', 'landing', 'hub'].includes(m.kind)) return icon(g, m);
     if (m.selected) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.beginPath(); g.arc(0, 0, 14, 0, 2 * Math.PI); g.stroke(); }
     g.fillStyle = m.color; g.strokeStyle = '#0b0f14'; g.lineWidth = 1.2; g.beginPath();
+    if (m.kind === 'hub') {                                             // hollow: not received here
+      g.fillStyle = '#0b0f14'; g.strokeStyle = m.color; g.lineWidth = 2.5; g.ellipse(0, -2, 6, 7.5, 0, 0, 2 * Math.PI); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(0, 6); g.lineTo(0, 11); g.stroke();
+      return 11;
+    }
     if (m.kind === 'balloon') {
       g.ellipse(0, -2, 6.5, 8, 0, 0, 2 * Math.PI); g.fill(); g.stroke();
       g.strokeStyle = m.color; g.beginPath(); g.moveTo(0, 6); g.lineTo(0, 11); g.stroke(); g.fillRect(-2, 10, 4, 3);
@@ -39,7 +49,7 @@
     return 9;
   };
   const serialOf = id => String(id).replace(/^[bl]\|/, '');
-  map.on('select', id => { if (id !== '__home') select(serialOf(id)); });
+  map.on('select', id => { if (id !== '__home' && !past) select(serialOf(id)); });
   $('fitBtn').onclick = () => { map.fitMarkers(70); fitted = true; };
   for (const ev of ['pointerdown', 'wheel']) $('map').addEventListener(ev, () => { fitted = true; if (opts.follow) setOpt('follow', false); }, {passive: true});
   function setOpt(k, v) { opts[k] = v; $(k + 'On').checked = v; save('sonde.opts', opts); dirty = true; }
@@ -48,9 +58,9 @@
   function drawMap() {
     const live = new Set(), paths = new Set();
     const mark = (id, m) => { live.add(id); map.setMarker(id, m); }, path = (id, p) => { paths.add(id); map.setPath(id, p); };
-    for (const s of sondes.values()) {
+    for (const s of past ? [past.s] : sondes.values()) {
       if (s.lat == null) continue;
-      const on = s.serial === sel, dim = s.age > OLD, tr = tracks.get(s.serial) || [], alpha = dim ? 0.35 : on ? 0.95 : 0.6, w = on ? 3 : 2;
+      const on = !!past || s.serial === sel, dim = s.age > OLD, tr = past ? past.points : tracks.get(s.serial) || [], alpha = dim ? 0.35 : on ? 0.95 : 0.6, w = on ? 3 : 2;
       const cut = s.burst ? tr.findIndex(p => p[0] >= s.burst.t) : -1, at = p => [p[1], p[2]];
       path('u|' + s.serial, {points: (cut < 0 ? tr : tr.slice(0, cut + 1)).map(at), color: UP, width: w, alpha});
       if (cut >= 0) path('d|' + s.serial, {points: tr.slice(cut).map(at), color: DOWN, width: w, alpha});
@@ -62,10 +72,16 @@
         path('l|' + s.serial, {points: [[s.lat, s.lon], [s.landing.lat, s.landing.lon]], color: EST, width: 1.5, alpha: on ? 0.8 : 0.4, dash: [6, 5]});
       }
     }
+    for (const s of past ? [] : others.values()) {
+      mark(s.serial, {lat: s.lat, lon: s.lon, kind: 'hub', color: HUB, selected: s.serial === sel, dim: false,
+        label: opts.labels ? `${s.serial} ${s.alt == null ? '' : num(s.alt / 1000, 1) + ' km '}(SondeHub)` : ''});
+    }
     for (const id of [...map.markers.keys()]) if (!live.has(id)) map.removeMarker(id);
     map.removePathsWhere(id => !paths.has(id));
-    const s = sondes.get(sel);
-    if (opts.follow && s && s.lat != null) map.setView(s.lat, s.lon);
+    const s = current();
+    if (past) {
+      if (pastFit && live.size) { pastFit = false; map.fitMarkers(60); }
+    } else if (opts.follow && s && s.lat != null) map.setView(s.lat, s.lon);
     else if (!fitted && live.size && (!placed || [...map.markers.values()].some(m => { const [x, y] = map.project(m.lat, m.lon); return x < 10 || y < 10 || x > map.w - 10 || y > map.h - 10; }))) {
       placed = true; map.fitMarkers(80);                                  // keeps everything in view until the user moves the map
       const v = map.getView(); if (v.zoom > 9) map.setView(v.lat, v.lon, 9);
@@ -79,6 +95,7 @@
     ws.onopen = () => {
       $('dot').classList.add('on'); $('connText').textContent = 'Connected';
       log.length = 0; tracks.clear(); $('log').textContent = '';                  // the server sends its backlog again
+      fetching = null;
       if (home) send({type: 'home', ...home});
       const f = parseFloat(Q.get('freq'));                                       // deep link ?freq=<Hz>, once
       if (f > 0 && !linked) { linked = true; send({type: 'manual', freq_hz: f}); }
@@ -93,11 +110,22 @@
     else if (m.type === 'sondes') {
       sondes.clear();
       for (const s of m.sondes) sondes.set(s.serial, s);
+      for (const k of sondes.keys()) others.delete(k);                          // now heard here
       for (const k of [...tracks.keys()]) if (!sondes.has(k)) tracks.delete(k);
-      if (!sondes.has(sel)) sel = null;
+      if (!sondes.has(sel) && !others.has(sel)) sel = null;
       if (!sel && m.sondes.length) sel = (m.sondes.find(s => s.age < OLD && s.lat != null) || m.sondes[0]).serial;
       dirty = true;
     } else if (m.type === 'track') { tracks.set(m.serial, m.points); dirty = true; }
+    else if (m.type === 'others') {
+      others.clear();
+      for (const s of m.sondes) others.set(s.serial, s);
+      if (!sondes.has(sel) && !others.has(sel)) sel = null;
+      dirty = true;
+    } else if (m.type === 'hub_flight') {
+      if (fetching !== m.serial) return;
+      fetching = null; failed = m.id == null ? m.serial : null; dirty = true;
+      if (m.id != null) openPast(m.id);
+    }
     else if (m.type === 'frame') onFrame(m);
     else if (m.type === 'cleared') { sondes.clear(); tracks.clear(); log.length = 0; $('log').textContent = ''; sel = null; dirty = true; }
     else if (m.type === 'error') {
@@ -125,7 +153,9 @@
     const note = !m.running ? '' : hi < m.band[0] || lo > m.band[1] ? 'The receiver is tuned outside 400-406 MHz: automatic search has nothing to look at. Choose a part of the band.'
       : m.manual_hz && (m.manual_hz < lo || m.manual_hz > hi) ? 'The fixed frequency is outside the captured band.'
       : !m.auto && !m.manual_hz ? 'Nothing is being decoded: turn the automatic search on or click a signal in the spectrum.' : '';
-    $('noteBox').textContent = note; $('noteBox').classList.toggle('hidden', !note);
+    const why = note || m.history_error || '';
+    $('noteBox').textContent = why; $('noteBox').classList.toggle('hidden', !why);
+    onHub(m.hub);
     const h = m.home;
     if (h && (!home || h.lat !== home.lat || h.lon !== home.lon || h.alt !== home.alt)) setHome(h, false);
     $('chans').innerHTML = m.channels.map(c => `<span class="chan${c.type ? ' ok' : ''}">${mhz(c.freq)} · ${c.type ? esc(c.serial || c.type) : 'trying'}` +
@@ -166,14 +196,15 @@
 
   // ---------------------------------------------------------------- list and detail
   function select(serial) {
-    if (!sondes.has(serial)) return;
-    sel = serial; dirty = true; hover = null;
+    if (!sondes.has(serial) && !others.has(serial)) return;
+    showPast(null);
+    sel = serial; dirty = true; hover = null; failed = null;
     if ($('logSel').checked) rebuildLog();
   }
   $('list').onclick = e => {
     const b = e.target.closest('.item'); if (!b) return;
     select(b.dataset.serial);
-    const s = sondes.get(sel); if (s && s.lat != null) { fitted = true; map.setView(s.lat, s.lon); }
+    const s = current(); if (s && s.lat != null) { fitted = true; map.setView(s.lat, s.lon); }
   };
   const PHASE = {unknown: 'heard', ground: 'on the ground', ascent: 'ascent', descent: 'descent', landed: 'landed'};
   const PHASE_TIP = {unknown: 'Heard, but not enough positions yet to tell what it is doing.', ground: 'Not moving: waiting for the launch.', ascent: 'Going up under the balloon.',
@@ -184,7 +215,11 @@
     const html = rows.map(s => `<button class="item${s.serial === sel ? ' sel' : ''}${s.age > OLD ? ' old' : ''}" data-serial="${esc(s.serial)}">` +
       `<span><b>${esc(s.serial)}</b>${badge(s)}</span><span class="r">${s.alt == null ? 'no position' : num(s.alt) + ' m high'}</span>` +
       `<span class="muted">${esc(s.subtype || s.type)} · ${mhz(s.freq)} MHz</span>` +
-      `<span class="muted r">${s.distance_km == null ? '' : num(s.distance_km, 0, ' km ') + compass(s.bearing) + ' · '}${span(s.age)} ago</span></button>`).join('') ||
+      `<span class="muted r">${s.distance_km == null ? '' : num(s.distance_km, 0, ' km ') + compass(s.bearing) + ' · '}${span(s.age)} ago</span></button>`).join('') +
+      [...others.values()].map(s => `<button class="item hub${s.serial === sel ? ' sel' : ''}" data-serial="${esc(s.serial)}">` +
+        `<span><b>○ ${esc(s.serial)}</b></span><span class="r">${s.alt == null ? '' : num(s.alt) + ' m high'}</span>` +
+        `<span class="src muted">from SondeHub${s.uploader ? ' · ' + esc(s.uploader) : ''}</span>` +
+        `<span class="muted r">${num(s.distance_km, 0, ' km ')}${compass(s.bearing)} · ${span(s.age)} ago</span></button>`).join('') ||
       '<div class="muted">No sondes yet. Launches are usually around 23:00 and 11:00 UTC.</div>';
     const box = $('list');
     if (box.dataset.html !== html) {
@@ -193,9 +228,41 @@
       if (focus) for (const b of box.children) if (b.dataset.serial === focus) b.focus();
     }
   }
+  const FILE = {csv: 'Table of every point, with units in the header', gpx: 'Track for GPS devices and map programs', kml: 'Track in 3D for Google Earth'};
+  const files = base => ['csv', 'gpx', 'kml'].map(x => `<a class="btn small" title="${FILE[x]}" href="${esc(url(base + '.' + x))}" download>${x.toUpperCase()}</a>`).join('');
+  const osm = s => `<a class="btn small" href="https://www.openstreetmap.org/?mlat=${+s.lat}&amp;mlon=${+s.lon}#map=14/${+s.lat}/${+s.lon}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a>`;
+  const where = s => `${num(s.lat, 5)}°, ${num(s.lon, 5)}°`;
+  const when = t => new Date(t * 1000).toLocaleString('en-GB', {dateStyle: 'medium', timeStyle: 'short'});
+  const lasted = s => s < 3600 ? Math.floor(s / 60) + ' min' : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  const source = f => f.mine ? 'received here' : 'from SondeHub';
+  const rows = list => `<div class="kv">${list.filter(r => r[1] != null).map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>`;
+  const put = html => { const box = $('detail'); if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html; };
+  function drawPast() {
+    const f = past.f;
+    put(`<div class="selhead"><b>${esc(f.serial)}</b><span class="muted">${esc(f.subtype || f.type)}</span><span class="phase">past flight</span></div>` +
+      rows([['Date', when(f.heard)], ['Source', source(f)], ['Lasted', lasted(f.last - f.first)], ['Readings', f.samples], ['Highest point', num(f.max_alt, 0, ' m')],
+        ['Burst', past.s.burst && num(past.s.burst.alt, 0, ' m')], ['Last position (lat, lon)', where(f)], ['Last altitude', num(f.alt, 0, ' m')],
+        ['Distance from you', f.distance_km == null ? null : `${num(f.distance_km, 1)} km ${compass(f.bearing)}`], ['Frequency', f.freq ? mhz(f.freq) + ' MHz' : null]]) +
+      `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${files('api/flights/' + +f.id)}<button class="btn small" data-png title="Picture of the flight graphs as they are shown">PNG</button>${osm(f)}` +
+      `<button class="btn small" data-del="${+f.id}" data-serial="${esc(f.serial)}">Delete</button></div>`);
+  }
+  function drawOther(s) {
+    put(`<div class="selhead"><b>${esc(s.serial)}</b><span class="muted">${esc(s.subtype || s.type)}</span><span class="phase">from SondeHub</span></div>` +
+      `<div class="big"><div><b>${num(s.alt, 0, ' m')}</b><span>altitude</span></div><div><b>${num(s.climb, 1, ' m/s')}</b><span>vertical speed</span></div>` +
+      `<div><b>${num(s.temp, 1, ' °C')}</b><span>air temperature</span></div></div>` +
+      rows([['Received by', s.uploader && esc(s.uploader)], ['Position (lat, lon)', where(s)], ['Horizontal speed', s.speed == null ? null : num(s.speed * 3.6, 0, ' km/h')],
+        ['Distance from you', `${num(s.distance_km, 1)} km`], ['Bearing', `${num(s.bearing)}° ${compass(s.bearing)}`], ['Frequency', s.freq ? mhz(s.freq) + ' MHz' : null],
+        ['Relative humidity', s.humidity == null ? null : num(s.humidity, 0, ' %')], ['Air pressure', s.pressure == null ? null : num(s.pressure, 1, ' hPa')],
+        ['GNSS satellites', s.sats == null ? null : num(s.sats)], ['Battery', s.battery == null ? null : num(s.battery, 1, ' V')], ['Last heard', span(s.age) + ' ago']]) +
+      `<div class="row" style="margin-top:8px"><button class="btn small" data-flight="${esc(s.serial)}"${fetching ? ' disabled' : ''}>Download the whole flight</button>` +
+      `${fetching === s.serial ? '<span class="muted">Downloading…</span>' : ''}${osm(s)}</div>` +
+      (failed === s.serial ? '<div class="bad">SondeHub did not give the flight. Check the connection and try again.</div>' : ''));
+  }
   function drawDetail() {
+    if (past) { drawPast(); return; }
     const s = sondes.get(sel), box = $('detail');
-    if (!s) { box.innerHTML = '<div class="muted">Select a sonde to see its details.</div>'; return; }
+    if (!s && others.has(sel)) { drawOther(others.get(sel)); return; }
+    if (!s) { put('<div class="muted">Select a sonde to see its details.</div>'); return; }
     const kv = [], add = (k, v, why) => { if (v != null && v !== '') kv.push(`<div>${k}${why ? ' ' + tip(why) : ''}</div><div>${v}</div>`); };
     const pt = p => `${num(p.lat, 4)}°, ${num(p.lon, 4)}°`;
     if (s.lat != null) add('Position (lat, lon)', `${num(s.lat, 5)}°, ${num(s.lon, 5)}°`);
@@ -219,28 +286,29 @@
     if (s.firmware != null) add('Firmware', esc(s.firmware));
     if (s.xdata) add('Extra sensor', esc(s.xdata), 'Raw data of an additional instrument, for example an ozone sensor, as hexadecimal.');
     if (s.encrypted) add('Note', 'encrypted: no position or measurements');
-    const l = s.landing, link = `https://www.openstreetmap.org/?mlat=${+s.lat}&mlon=${+s.lon}#map=14/${+s.lat}/${+s.lon}`;
+    const l = s.landing;
     const est = l ? `<div class="est"><b>Estimated landing</b> ${tip('A simple fall through the wind measured during the climb: no weather forecast and no terrain. Use it to know roughly where to look.')}${l.if_now ? ' if it burst now' : ''}: ${pt(l)}, in ${span(l.in_s)}` +
       `<div class="muted">Fall through the wind seen on the way up, ${l.measured ? 'measured' : 'assumed'} ${num(l.sink, 1)} m/s near the ground at ${num(l.ground_alt)} m. ` +
       'It can be off by many kilometres.</div></div>' : '';
-    const FILE = {csv: 'Table of every point, with units in the header', gpx: 'Track for GPS devices and map programs', kml: 'Track in 3D for Google Earth'};
-    const file = x => `<a class="btn small" title="${FILE[x]}" href="${esc(url('api/track/' + encodeURIComponent(s.serial) + '.' + x))}" download>${x.toUpperCase()}</a>`;
     const html = `<div class="selhead"><b>${esc(s.serial)}</b><span class="muted">${esc(s.subtype || s.type)}</span>${badge(s)}</div>` +
       `<div class="big"><div><b>${num(s.alt, 0, ' m')}</b><span>altitude ${tip('Height above sea level, from the sonde\'s satellite positioning.')}</span></div>` +
       `<div><b>${s.rate == null ? '—' : (s.rate > 0 ? '+' : '') + num(s.rate, 1, ' m/s')}</b><span>vertical speed ${tip('Positive going up (about +5 m/s under the balloon), negative falling.')}</span></div>` +
       `<div><b>${num(s.temp, 1, ' °C')}</b><span>air temperature</span></div></div>` +
       `<div class="kv">${kv.join('')}</div>${est}` +
-      (s.lat == null ? '' : `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${['csv', 'gpx', 'kml'].map(file).join('')}<button class="btn small" data-png title="Picture of the flight graphs as they are shown">PNG</button><a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a></div>`);
+      (s.lat == null ? '' : `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${files('api/track/' + encodeURIComponent(s.serial))}<button class="btn small" data-png title="Picture of the flight graphs as they are shown">PNG</button>${osm(s)}</div>`);
     if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
   }
 
   // The canvas is transparent (its background is CSS): paint it before saving the picture.
   $('detail').addEventListener('click', e => {
+    const get = e.target.closest('[data-flight]'), del = e.target.closest('[data-del]');
+    if (get) { fetching = get.dataset.flight; failed = null; send({type: 'hub_flight', serial: fetching}); dirty = true; }
+    if (del) remove(+del.dataset.del, del.dataset.serial);
     if (!e.target.closest('[data-png]')) return;
     const cv = $('prof'), out = document.createElement('canvas');
     out.width = cv.width; out.height = cv.height;
     const g = out.getContext('2d'); g.fillStyle = '#0b0f14'; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
-    const a = document.createElement('a'); a.href = out.toDataURL('image/png'); a.download = `${sel}-graphs.png`; a.click();
+    const a = document.createElement('a'); a.href = out.toDataURL('image/png'); a.download = `${current().serial.replace(/[^\w.-]+/g, '_')}-graphs.png`; a.click();
   });
 
   // ---------------------------------------------------------------- canvases
@@ -267,17 +335,17 @@
   ];
   let hover = null, panels = [];
   function drawProfile() {
-    const cv = $('prof'), tr = tracks.get(sel) || [], byAlt = against === 'alt', list = byAlt ? SERIES.slice(1) : SERIES;
+    const cv = $('prof'), tr = currentTrack(), byAlt = against === 'alt', list = byAlt ? SERIES.slice(1) : SERIES;
     for (const b of $('against').children) { b.classList.toggle('on', b.dataset.x === against); b.setAttribute('aria-pressed', b.dataset.x === against); }
     const cols = Math.max(1, Math.min(3, Math.floor(cv.parentElement.clientWidth / 270))), rows = Math.ceil(list.length / cols), PH = byAlt ? 190 : 140;
     cv.parentElement.style.height = rows * PH + 'px';
     const [g, w] = fit(cv);
     panels = [];
     if (tr.length < 2) {
-      g.fillStyle = MUTE; g.fillText(sel ? 'No positions from this sonde yet' : 'No sonde selected', 12, 22);
+      g.fillStyle = MUTE; g.fillText(!past && others.has(sel) ? 'Download the whole flight to see its graphs' : current() ? 'No positions from this sonde yet' : 'No sonde selected', 12, 22);
       $('profInfo').textContent = ''; $('readout').textContent = ''; return;
     }
-    const s = sondes.get(sel) || {}, bt = s.burst ? s.burst.t : Infinity, t0 = tr[0][0], minutes = p => (p[0] - t0) / 60;
+    const s = current() || {}, bt = s.burst ? s.burst.t : Infinity, t0 = tr[0][0], minutes = p => (p[0] - t0) / 60;
     const extent = get => { let a = Infinity, b = -Infinity; for (const p of tr) { const v = get(p); if (v != null) { a = Math.min(a, v); b = Math.max(b, v); } } return a <= b ? [a, b] : null; };
     const pad = e => e && (d => [e[0] - d, e[1] + d])(Math.max((e[1] - e[0]) * 0.08, 1));
     const tMax = Math.max(minutes(tr[tr.length - 1]), 1), aMax = Math.max(extent(p => p[3])[1], 1) * 1.05, pw = w / cols;
@@ -333,7 +401,7 @@
     const q = panels.find(q => e.offsetX >= q.x0 - 6 && e.offsetX <= q.x1 + 6 && e.offsetY >= q.y0 - 6 && e.offsetY <= q.y1 + 6);
     if (!q) return hover;                                            // keep the last point between graphs
     const d = p => q.c.get(p) == null ? Infinity : (q.x(q.xv(p)) - e.offsetX) ** 2 + (q.y(q.yv(p)) - e.offsetY) ** 2;
-    return {point: (tracks.get(sel) || []).reduce((a, b) => d(b) < d(a) ? b : a)};
+    return {point: currentTrack().reduce((a, b) => d(b) < d(a) ? b : a)};
   }
   $('prof').onpointermove = $('prof').onpointerdown = e => { hover = pointAt(e); drawProfile(); };
   $('prof').onpointerleave = e => { if (e.pointerType === 'mouse') { hover = null; drawProfile(); } };
@@ -385,6 +453,80 @@
     send({type: 'manual', freq_hz: near && Math.abs(near.freq - f) < Math.max(8e3, 6 * hz) ? near.freq : Math.round(f / 1e3) * 1e3});
   };
 
+  // ---------------------------------------------------------------- past flights
+  function showPast(p) {
+    if (!p && !past) return;
+    past = p; hover = null; dirty = true; pastFit = !!p; fitted = !!p; placed = false;
+    $('pastBox').classList.toggle('hidden', !p);
+    if (p) $('pastText').textContent = `Past flight of ${p.f.serial}, ${when(p.f.heard)}, ${source(p.f)}.`;
+  }
+  $('liveBtn').onclick = () => showPast(null);
+  const api = async (path, options) => { const r = await fetch(url(path), options); if (!r.ok) throw new Error(r.status); return r.json(); };
+  async function openPast(id) {
+    try {
+      const d = await api('api/flights/' + +id), end = d.points[d.points.length - 1] || [];
+      showPast({f: d.flight, points: d.points, s: {serial: d.flight.serial, lat: end[1], lon: end[2], alt: end[3], burst: d.burst, phase: ''}});
+      for (const q of document.querySelectorAll('dialog[open]')) q.close();
+    } catch (e) { onJson({type: 'error', message: 'The flight could not be read.'}); }
+  }
+  async function loadFlights() {
+    let d;
+    try { d = await api('api/flights'); } catch (e) { $('flightsErr').textContent = 'The flights could not be read.'; return; }
+    $('flightsErr').textContent = d.error || '';
+    $('flights').innerHTML = d.flights.map(f => `<div class="flight"><button class="open" data-open="${+f.id}"><span><b>${esc(f.serial)}</b> · ${esc(f.subtype || f.type)}</span>` +
+      `<span class="muted">${when(f.heard)} · ${source(f)}</span>` +
+      `<span class="muted">up to ${num(f.max_alt, 0, ' m')} · lasted ${lasted(f.last - f.first)}</span>` +
+      `<span class="muted">last at ${num(f.lat, 4)}°, ${num(f.lon, 4)}°${f.distance_km == null ? '' : ` · ${num(f.distance_km, 1)} km ${compass(f.bearing)} of you`}</span></button>` +
+      `<button class="btn small" data-del="${+f.id}" data-serial="${esc(f.serial)}">Delete</button></div>`).join('') ||
+      '<p class="muted">No flights yet. Every sonde you receive is kept here, to graph or download it later.</p>';
+  }
+  async function remove(id, serial) {
+    if (!confirm(`Delete the flight of ${serial}? Its readings are lost.`)) return;
+    try { await api('api/flights/' + id, {method: 'DELETE'}); } catch (e) { onJson({type: 'error', message: 'The flight could not be deleted.'}); }
+    if (past && past.f.id === id) showPast(null);
+    loadFlights();
+  }
+  $('flightsBtn').onclick = () => { $('flightsDlg').showModal(); loadFlights(); };
+  $('flights').onclick = e => {
+    const open = e.target.closest('[data-open]'), del = e.target.closest('[data-del]');
+    if (open) openPast(+open.dataset.open);
+    else if (del) remove(+del.dataset.del, del.dataset.serial);
+  };
+  for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
+
+  // ---------------------------------------------------------------- SondeHub
+  let hub = null;
+  function onHub(h) {
+    hub = h;
+    const on = h.show || h.upload;
+    $('hubBtn').textContent = on ? 'SondeHub: on' : 'SondeHub'; $('hubBtn').classList.toggle('on', on);
+    $('hubLegend').classList.toggle('hidden', !h.show);
+    $('hubBlocked').classList.toggle('hidden', !h.blocked);
+    $('hubShow').checked = h.show; $('hubUpload').checked = h.upload; $('hubPosition').checked = h.share_position;
+    if (document.activeElement !== $('hubName')) $('hubName').value = h.callsign;
+    $('hubUpload').disabled = !h.upload && !$('hubName').value.trim();
+    $('hubPosition').disabled = !h.upload && !h.share_position;
+    $('hubNameHelp').textContent = $('hubName').value.trim() ? 'Public: it appears next to every sonde you share.' : 'Write a name to be able to share. Everybody will see it.';
+    $('hubWithin').textContent = h.radius_km;
+    for (const b of $('hubRadius').querySelectorAll('button')) { b.classList.toggle('on', +b.dataset.km === h.radius_km); b.setAttribute('aria-pressed', +b.dataset.km === h.radius_km); }
+    const state = [];
+    if (h.show) state.push(h.fetched ? `Last update at ${new Date(h.fetched * 1000).toLocaleTimeString('en-GB')}: ${h.count} sondes.` : 'Nothing downloaded yet.');
+    if (h.upload) state.push(`Readings sent: ${h.uploaded}`);
+    $('hubState').textContent = (h.busy ? 'Asking SondeHub… ' : '') + (on ? state.join(' ') : 'Off: nothing is asked or sent.');
+    $('hubError').textContent = h.error && on ? 'Problem: ' + h.error : '';
+  }
+  const setHub = o => send({type: 'hub', ...o});
+  $('hubBtn').onclick = () => $('hubDlg').showModal();
+  $('hubShow').onchange = e => { setHub({show: e.target.checked}); if (e.target.checked) send({type: 'hub_refresh'}); };
+  $('hubUpload').onchange = e => setHub({upload: e.target.checked, callsign: $('hubName').value});
+  $('hubPosition').onchange = e => setHub({share_position: e.target.checked});
+  $('hubName').oninput = () => onHub(hub);                              // sent when it is finished: half a name must not be published
+  $('hubName').onchange = () => {
+    const name = $('hubName').value;
+    setHub(name.trim() ? {callsign: name} : {callsign: name, upload: false});
+  };
+  $('hubRadius').onclick = e => { const b = e.target.closest('[data-km]'); if (b) { setHub({radius_km: +b.dataset.km}); send({type: 'hub_refresh'}); } };
+
   // ---------------------------------------------------------------- controls
   $('sections').onclick = e => { const b = e.target.closest('button'); if (b) send({type: 'section', name: b.dataset.s}); };
   $('freqIn').onchange = () => {
@@ -400,7 +542,7 @@
   $('gain').onchange = () => { send({type: 'hardware', gain: +$('gain').value}); $('gain').blur(); };
   $('ppm').onchange = () => { const v = parseInt($('ppm').value, 10); if (Number.isFinite(v)) send({type: 'hardware', ppm: v}); };
   $('resumeBtn').onclick = () => send({type: 'resume'});
-  $('clearBtn').onclick = () => { if (confirm('Forget all sondes, tracks and frames?')) send({type: 'clear'}); };
+  $('clearBtn').onclick = () => { if (confirm('Forget all sondes, tracks and frames? Past flights are kept.')) send({type: 'clear'}); };
 
   function setHome(h, tell = true) {
     home = h; save('sonde.home', h);

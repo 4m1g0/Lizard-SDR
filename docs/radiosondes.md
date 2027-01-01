@@ -1,7 +1,7 @@
 # Radiosondes app (`websdr/apps/sonde/`)
 
 Weather balloons between 400.15 and 406 MHz: several at once, on a map, with their profile and an estimate of the landing point.
-Nothing received is sent to SondeHub or to any other service.
+Every flight is kept on disk. Nothing received is sent anywhere unless sharing with SondeHub is switched on.
 
 ## What is decoded
 
@@ -48,7 +48,7 @@ CPU at 2.4 MS/s: about 8 % of a core with one RS41, 20 % with five sondes of fiv
 
 ## Tracker
 
-Kept per serial number: up to 50 sondes, 4000 points each (then the older half is thinned out), forgotten 6 h after the last frame. All in memory. RS41 opens an
+Live, kept per serial number: up to 50 sondes, 4000 points each (then the older half is thinned out), forgotten 6 h after the last frame (the past flights stay). RS41 opens an
 entry only with a frame corrected by Reed-Solomon; the other formats have weaker checks and must repeat the serial number.
 Phases: on the ground, ascent, descent, landed; the burst is the highest point.
 
@@ -69,9 +69,39 @@ The flight can be downloaded as **CSV** (one row per position, units in the colu
 `humidity_pct`, `pressure_hpa`…), **GPX** and **KML**.
 **PNG** saves a picture of the flight graphs as they are shown.
 
+## Past flights
+
+The track of every sonde received by the radio is kept in `~/.local/share/websdr/sonde/flights.db` (SQLite, `history.py`) and survives a restart.
+**Past flights** lists them with date (when it was first heard), type, serial number, source, highest point, duration, last position and distance.
+Opening one shows its track on the map and its graphs; it can be exported (CSV, GPX, KML, PNG) and deleted. **Clear** empties the live view only.
+
+* Writes are grouped every 3 s: a crash loses at most that much. The capture thread only queues them.
+* The same sonde after more than 2 h (by its clock or by the computer's) is another flight.
+* At most 200 flights and 100 MB; then those that changed longest ago go. No limit of age.
+* Only points with a position that the tracker accepted are kept. Synthetic signals are not kept, except with `--demo`, where the history is a
+  temporary folder.
+
+## SondeHub
+
+[sondehub.org](https://sondehub.org) pools what radio amateurs receive. **Both ways are off until they are switched on** (`sondehub.py`; settings in
+`~/.config/websdr/sondehub.json`). The behaviour is that of Lizard SDR for Android.
+
+* **Show the sondes others receive.** While the page is open, asks for the sondes of the last hour within 100, 300, 600 or 1000 km, at most every
+  120 s (30 s after changing the radius), slower after errors (up to 30 min). It sends the receiver position **rounded to half a degree** and asks for 40 km
+  more than the radius. They are drawn hollow and say *from SondeHub*; what is also received here is not repeated; older than an hour is dropped.
+  **Download the whole flight** of one puts it in the past flights, without replacing what was received here.
+* **Share what I receive.** **It does not work yet: SondeHub has to admit the software name (`LizardSDR`) first; until then nothing is published.**
+  Needs a station name. Sends, every 15 s and gzipped, what each RS41, DFM, M10 and M20 says (serial, type, time, position, altitude, speeds,
+  sensors), its frequency and signal, the station name and the program's name and version; the receiver position (exact, height 0) only with its
+  own switch. Synthetic signals, `--demo`, iMet, encrypted or damaged frames, fewer than 4 satellites and stale or badly dated readings are never
+  sent. A failed batch is tried 4 times; after "software is unknown" nothing is sent for an hour.
+
+With `--demo` there is no connection to the internet.
+
 ## HTTP and WebSocket
 
-`api/sondes` (JSON), `api/track/<serial>.csv`, `.gpx`, `.kml`; the messages of `/sonde/ws` are described at the top of `app.py`.
+`api/sondes` (JSON), `api/track/<serial>.csv`, `.gpx`, `.kml`; `api/flights`, `api/flights/<id>` (JSON, `.csv`, `.gpx`, `.kml`; `DELETE`); the
+messages of `/sonde/ws` are described at the top of `app.py`.
 
 ## Demo
 
@@ -83,6 +113,7 @@ An RS41-SGP on 402.700 MHz and a DFM-09 on 403.410 MHz fly 40 times faster than 
   reference decoders, except for rounding.
 * With synthetic signals from this program decoded by the reference decoders: RS41-SGP pressure, long RS41 frames with extra sensors,
   RS41 with the newer GPS blocks, encrypted RS41, M10 and M10+ positions.
+* Past flights and SondeHub: tests and the page with a simulated service on 127.0.0.1. **The real SondeHub has never been contacted.**
 * **Not verified**: no antenna has been used. No real DFM-06, DFM-17, PS-15, M10+, RS41-SGP or RS41-SGM signal was available. The type name of a DFM is a deduction. The
   humidity of the M10 is an empirical formula. The landing estimate has only been compared with simulated flights whose wind does not change with time.
 

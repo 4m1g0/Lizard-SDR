@@ -67,12 +67,46 @@
     </div>
   </div>
   <div class="box side">
-    <div class="tabs" role="tablist"><button id="tabMsg" class="on" role="tab">Messages <span class="badge" id="nMsg">0</span></button><button id="tabEv" role="tab">Event log <span class="badge" id="nEv">0</span></button></div>
+    <div class="tabs" role="tablist"><button id="tabMsg" class="on" role="tab">Messages <span class="badge" id="nMsg">0</span></button><button id="tabEv" role="tab">Event log <span class="badge" id="nEv">0</span></button><button id="tabRec" role="tab">Recordings <span class="badge" id="nRec">0</span></button></div>
     <div class="scroll" id="msgs"></div>
     <div class="scroll log hidden" id="events"></div>
+    <div class="recs hidden" id="recs">
+      <div class="recfilters">
+        <select id="rSlot" aria-label="Slot filter"><option value="0">All slots</option><option value="1">Slot 1</option><option value="2">Slot 2</option></select>
+        <button class="btn small" id="rUnheard" aria-pressed="false">Not heard</button>
+        <button class="btn small" id="rKept" aria-pressed="false">★ Favourites</button>
+        <button class="btn small hidden" id="rGroup"></button>
+        <input type="text" id="rText" placeholder="Number, name or alias" aria-label="Search recordings">
+        <button class="btn small" id="rSetup" title="Recordings: how long they are kept" aria-label="Recording settings">⚙</button>
+      </div>
+      <div class="muted recnote" id="recNote"></div>
+      <div class="scroll" id="recList"></div>
+      <div class="player hidden" id="player">
+        <button class="btn small" id="prev" title="Previous recording" aria-label="Previous recording">⏮</button>
+        <audio id="audio" controls preload="auto"></audio>
+        <button class="btn small" id="next" title="Next recording" aria-label="Next recording">⏭</button>
+        <button class="btn small" id="live" title="Stop the recording and hear the receiver again">● Live</button>
+      </div>
+    </div>
     <div class="bar foot muted" id="site"></div>
   </div>
 </main>
+<dialog id="recDlg" aria-labelledby="recDlgTitle">
+  <h2 id="recDlgTitle">Recordings</h2>
+  <p>Clear calls of every slot are recorded, also those you are not listening to. After this time they are erased, except the ones marked with ★.</p>
+  <label class="check"><input type="checkbox" id="recOn"> Record the calls</label>
+  <p class="num" id="recSize"></p>
+  <div class="row wrap" id="recMinutes"></div>
+  <div class="row wrap"><button class="btn small" id="eraseSome">Erase all but ★</button><button class="btn small hidden" id="eraseAll">Erase everything, ★ too</button></div>
+  <form method="dialog" class="row end"><button class="btn">Close</button></form>
+</dialog>
+<dialog id="nameDlg" aria-labelledby="nameTitle">
+  <form method="dialog">
+    <h2 id="nameTitle">Name</h2>
+    <label class="check col"><span id="nameNum"></span><input type="text" id="nameText" maxlength="40" autocomplete="off"></label>
+    <div class="row end"><button class="btn" value="cancel">Cancel</button><button class="btn" value="ok">Accept</button></div>
+  </form>
+</dialog>
 <script src="../static/ui.js"></script>
 <script src="static/dmr.js"></script>
 </body>

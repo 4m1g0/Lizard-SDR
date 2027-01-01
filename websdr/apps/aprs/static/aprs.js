@@ -14,6 +14,7 @@ const MAX_LOG = 400;
 const S = {
   ws: null, state: null, stations: new Map(), packets: [], messages: [], sel: null, sort: {k: 'last_heard', asc: false},
   hidden: new Set(), tab: 'stations', autoFit: true, home: null, audio: false, mapDirty: false, fitted: false,
+  net: new Map(), is: null,          // stations of APRS-IS (ids 'net:CALL' on the map and in sel) and the state of that link
 };
 
 // ------------------------------------------------------------------ helpers
@@ -71,6 +72,11 @@ function onJson(m) {
       break;
     case 'packet': addPacket(m, false); break;
     case 'stations': setStations(m.stations); break;
+    case 'aprsis': S.is = m; renderIs(); break;
+    case 'net':
+      S.net = new Map(m.stations.map(s => [s.call, s])); S.mapDirty = true;
+      renderDetail(); renderIs();
+      break;
     case 'cleared':
       S.packets = []; S.messages = []; S.stations.clear(); $('log').innerHTML = ''; S.sel = null; S.mapDirty = true;
       renderAll();
@@ -166,7 +172,8 @@ function setStations(list) {
   for (const s of list) { S.stations.set(s.call, s); seen.add(s.call); }
   for (const k of [...S.stations.keys()]) if (!seen.has(k)) S.stations.delete(k);
   S.mapDirty = true;
-  renderTable(); renderWx(); renderDetail(); renderMessages();
+  if (S.sel && S.sel.startsWith('net:') && heardHere(S.sel.slice(4))) S.sel = S.sel.slice(4);       // heard here now
+  renderTable(); renderWx(); renderDetail(); renderMessages(); renderIs();
   $('nSt').textContent = S.stations.size;
 }
 
@@ -236,9 +243,65 @@ function renderWx() {
   }).join('') || '<div class="muted">No weather stations heard yet.</div>';
 }
 
+// ------------------------------------------------------------------ APRS-IS
+const heardHere = call => { const s = S.stations.get(call); return !!s && s.lat != null; };
+const netStations = () => [...S.net.values()].filter(s => !heardHere(s.call));
+const isSend = o => send(Object.assign({type: 'aprsis'}, o));
+
+function renderIs() {
+  const m = S.is;
+  if (!m) return;
+  const s = m.settings, on = s.show || s.upload, n = netStations().length;
+  $('isBtn').textContent = 'APRS-IS: ' + (!on ? 'off' : m.demo ? 'demo' : m.link === 'refused' ? 'not verified' : m.link === 'connecting' ? 'connecting…'
+    : m.link === 'error' || (m.link === 'off' && m.error) ? 'no link' : s.show ? n + ' stations' : 'on');
+  $('isDemo').classList.toggle('hidden', !m.demo);
+  $('isShow').checked = s.show;
+  if (![...$('isRadius').options].some(o => +o.value === s.radius_km)) $('isRadius').add(new Option(s.radius_km + ' km', s.radius_km));
+  $('isRadius').value = s.radius_km;
+  $('isYes').checked = s.licensed === true; $('isNo').checked = s.licensed === false;
+  $('isUnanswered').classList.toggle('hidden', s.licensed != null);
+  $('isUnlicensed').classList.toggle('hidden', s.licensed !== false);
+  $('isSending').classList.toggle('hidden', s.licensed !== true);
+  if (document.activeElement !== $('isCall')) $('isCall').value = s.callsign;
+  $('isPass').placeholder = s.passcode_set ? 'set' : '';
+  if (document.activeElement !== $('isPass')) $('isPass').value = '';
+  const note = (id, text, wrong) => { $(id).textContent = text; $(id).className = wrong ? 'iserr' : 'muted'; };
+  note('isCallNote', !s.callsign ? 'Write your callsign with an ending for this station, for example -10: EA4XYZ-10.'
+    : !s.callsign_ok ? 'That does not look like a callsign: letters and a number, then optionally - and one or two characters (EA4XYZ-10).'
+    : !s.callsign.includes('-') ? 'Tip: add -10, the usual ending of a gate, so that it is not confused with your other stations.' : '', s.callsign && !s.callsign_ok);
+  note('isPassNote', !s.passcode_set ? 'Write the passcode of this callsign (digits).' : s.callsign_ok && !s.passcode_ok ? 'That is not the passcode of this callsign.' : '',
+    s.passcode_set && s.callsign_ok && !s.passcode_ok);
+  $('isForget').disabled = !s.passcode_set;
+  $('isUpload').checked = s.upload; $('isUpload').disabled = !s.upload && !s.passcode_ok;
+  $('isPosition').checked = s.share_position; $('isPosition').disabled = !s.upload;
+  const lines = [{off: 'Not connected.', connecting: 'Connecting…', reading: 'Connected, only receiving.', verified: 'Connected and verified: what you receive is sent.',
+    refused: 'Connected, but not verified: nothing is sent.', error: 'No link.'}[m.link]];
+  if (s.upload && !m.on_air) lines.push('Nothing is sent now: the receiver is not running with a real radio.');
+  if (m.server) lines.push('Server: ' + m.server);
+  if (s.show) lines.push('Stations of others on the map: ' + n);
+  if (s.upload || m.uploaded) lines.push('Packets sent: ' + m.uploaded);
+  $('isState').innerHTML = lines.map(l => `<div>${esc(l)}</div>`).join('');
+  $('isError').textContent = m.error || '';
+}
+
+function initIs() {
+  $('isBtn').onclick = () => $('isDlg').showModal();
+  $('isClose').onclick = () => $('isDlg').close();
+  $('isShow').onchange = () => isSend({show: $('isShow').checked});
+  $('isRadius').onchange = () => isSend({radius_km: +$('isRadius').value});
+  $('isYes').onchange = () => isSend({licensed: true});
+  $('isNo').onchange = () => isSend({licensed: false});
+  $('isCall').oninput = () => { $('isCall').value = $('isCall').value.toUpperCase().replace(/\s/g, ''); isSend({callsign: $('isCall').value}); };
+  // an empty field keeps the passcode that is set; "Forget" removes it
+  $('isPass').oninput = () => { $('isPass').value = $('isPass').value.replace(/\D/g, ''); if ($('isPass').value) isSend({passcode: $('isPass').value}); };
+  $('isForget').onclick = () => { $('isPass').value = ''; isSend({passcode: null}); };
+  $('isUpload').onchange = () => isSend({upload: $('isUpload').checked});
+  $('isPosition').onchange = () => isSend({share_position: $('isPosition').checked});
+}
+
 // ------------------------------------------------------------------ detail
 function renderDetail() {
-  const s = S.sel && S.stations.get(S.sel);
+  const s = S.sel && (S.sel.startsWith('net:') ? S.net.get(S.sel.slice(4)) : S.stations.get(S.sel));
   const el = $('detail');
   if (!s) { el.innerHTML = '<div class="muted">Select a station on the map, in the table or in the log.</div>'; return; }
   const kv = [
@@ -253,15 +316,16 @@ function renderDetail() {
     ['Type', esc(s.type || '') + (s.object ? ' (object of ' + esc(s.owner || '?') + (s.killed ? ', killed' : '') + ')' : '')],
     ['Roles', [s.digi ? 'digipeater' : '', s.igate ? 'igate' : '', s.weather ? 'weather' : ''].filter(Boolean).join(', ') || '—'],
   ];
+  if (s.net) kv.unshift(['Source', 'APRS-IS (Internet): not heard by your receiver']);
   if (s.phg) kv.push(['PHG' + tip('What the station says about itself: transmit power, antenna height above ground, antenna gain and direction.'), s.phg.power_w + ' W, ' + s.phg.height_m + ' m, ' + s.phg.gain_dbi + ' dBi, ' + (s.phg.directivity_deg == null ? 'omni' : s.phg.directivity_deg + '°')]);
   if (s.range_km) kv.push(['Radio range (announced)', s.range_km + ' km']);
   if (s.mice_message) kv.push(['Mic-E message' + tip('Compact position format of many radios; carries a preset message such as En Route or Off Duty.'), esc(s.mice_message)]);
   if (s.status) kv.push(['Status', esc(s.status)]);
   if (s.telemetry) kv.push(['Telemetry' + tip('Sequence number, analogue values and digital bits as sent: their units are defined by each station.'), '#' + esc(s.telemetry.seq) + ' ' + s.telemetry.analog.join(', ') + (s.telemetry.digital ? ' · ' + s.telemetry.digital : '')]);
   kv.push(['Comment', esc(s.comment || '—')]);
-  const recent = S.packets.filter(p => p.src === s.call).slice(-8).reverse();
+  const recent = s.net ? [] : S.packets.filter(p => p.src === s.call).slice(-8).reverse();
   el.innerHTML = `<div class="detail"><h3>${esc(s.call)}</h3><div class="kv">${kv.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join('')}</div>` +
-    `<h4 style="margin:12px 0 4px">Latest packets</h4><div class="log" style="max-height:220px">${recent.map(p => `<div class="ln t-${grp(p.ptype)}"><span class="tm">${hms(p.t)}</span>${esc(p.raw)}</div>`).join('') || '—'}</div></div>`;
+    (s.net ? '</div>' : `<h4 style="margin:12px 0 4px">Latest packets</h4><div class="log" style="max-height:220px">${recent.map(p => `<div class="ln t-${grp(p.ptype)}"><span class="tm">${hms(p.t)}</span>${esc(p.raw)}</div>`).join('') || '—'}</div></div>`);
 }
 
 function select(call, focus) {
@@ -310,8 +374,17 @@ function syncMap() {
       selected: S.sel === s.call, dim: !!s.killed || now - s.last_heard > 1800,
     });
   }
+  for (const s of netStations()) {                          // grey and marked: others received them, not us
+    const id = 'net:' + s.call;
+    live.add(id);
+    map.setMarker(id, {
+      lat: s.lat, lon: s.lon, kind: 'symbol', symbol: s.symbol || '/.', color: '#8b97a8', label: labels ? s.call + ' · IS' : '',
+      trail: tracks && s.track && s.track.length > 1 ? s.track.map(p => [p[1], p[2]]) : null,
+      selected: S.sel === id, dim: !!s.killed || now - s.last_heard > 1800,
+    });
+  }
   for (const id of [...map.markers.keys()]) if (!live.has(id)) map.removeMarker(id);
-  if (S.autoFit && !S.fitted && live.size >= 3) {          // first overview once a few stations have a position
+  if (S.autoFit && !S.fitted && [...live].filter(id => !id.startsWith('net:')).length >= 3) {          // first overview once a few stations have a position
     map.fitMarkers(); S.fitted = true;
     const v = map.getView(); if (v.zoom > 11) map.setView(v.lat, v.lon, 11);
   }
@@ -452,6 +525,7 @@ function init() {
   try { const h = JSON.parse(localStorage.getItem('aprs.home') || 'null'); if (h && h.length === 2) S.home = h; } catch (e) { /* ignore */ }
   if (S.home) { $('homeLat').value = S.home[0].toFixed(5); $('homeLon').value = S.home[1].toFixed(5); }
   initMap();
+  initIs();
   window.addEventListener('resize', fitSpec);
   fitSpec();
   setInterval(() => { renderTable(); renderWx(); renderDetail(); }, 5000);

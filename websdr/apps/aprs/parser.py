@@ -501,7 +501,8 @@ def parse_aprs(fr: dict) -> dict:
 
 def _nmea(out: dict, line: str) -> dict:
     r = _parse_nmea(line)
-    if r:
+    # "nan" and "inf" are numbers for float(), and would make a message the browser cannot read.
+    if r and all(math.isfinite(v) for v in r.values()) and abs(r["lat"]) <= 90 and abs(r["lon"]) <= 180:
         out.update(r)
         out["type"] = "nmea"
         out["comment"] = line.strip()[:80]

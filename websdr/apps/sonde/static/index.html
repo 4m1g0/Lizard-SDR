@@ -58,6 +58,7 @@
 </header>
 <div id="errBox" class="banner err hidden"><span id="errText"></span> <button class="btn small hidden" id="resumeBtn">Start again</button></div>
 <div id="noteBox" class="banner hidden"></div>
+<div id="pastBox" class="banner past hidden"><span id="pastText"></span> <button class="btn small" id="liveBtn">Back to live</button></div>
 
 <div class="page">
   <section class="maincol">
@@ -70,7 +71,7 @@
       </div>
     </div>
     <div class="legend"><span><i class="up"></i>ascent</span><span><i class="down"></i>descent</span><span><i class="est"></i>estimated descent</span>
-      <span>✕ burst</span><span>◇ estimated landing</span></div>
+      <span>✕ burst</span><span>◇ estimated landing</span><span id="hubLegend" class="hidden"><i class="hub"></i>from SondeHub</span></div>
     <div class="card" id="graphs">
       <h3>Flight graphs <span class="muted" id="profInfo"></span>
         <span class="seg" id="against" role="group" aria-label="Horizontal axis of the graphs">
@@ -93,7 +94,10 @@
   </section>
   <aside class="side">
     <div class="card">
-      <h3>Sondes <button class="btn small" id="clearBtn" title="Forget sondes, tracks and frames">Clear</button></h3>
+      <h3>Sondes <span class="row">
+        <button class="btn small" id="flightsBtn" title="The flights received before, kept on disk">Past flights</button>
+        <button class="btn small" id="hubBtn" title="See the sondes others receive, or share yours: off until you switch it on">SondeHub</button>
+        <button class="btn small" id="clearBtn" title="Forget sondes, tracks and frames. Past flights are kept.">Clear</button></span></h3>
       <div id="list" class="list"></div>
     </div>
     <div class="card" id="detail"></div>
@@ -103,10 +107,46 @@
       <p>Decoded: Vaisala RS41, Graw DFM-06/09/17, Meteomodem M10 and M20, InterMet iMet-4. Not decoded: LMS6, encrypted RS41-SGM and older types.</p>
       <p>The receiver hears about 2.3 MHz at once, so choose the part of the band your local sondes use. A vertical antenna for 403 MHz with a clear view of the sky and a filtered low-noise amplifier help a lot.</p>
       <p>The landing point is an estimate: a simple fall through the wind measured during the climb. It can be wrong by many kilometres, above all before the burst. Do not enter private land or dangerous places to fetch a sonde.</p>
-      <p>Nothing received here is sent to any service.</p>
+      <p>Nothing received here is sent to any service unless you switch on sharing under <b>SondeHub</b>.</p>
     </details>
   </aside>
 </div>
+<dialog id="flightsDlg" aria-labelledby="flightsTitle">
+  <div class="dlghead"><h2 id="flightsTitle">Past flights</h2><button class="btn small" data-close>Close</button></div>
+  <div class="dlgbody">
+    <div class="muted">Every sonde received by this radio is kept on this computer: up to 200 flights and 100 MB, then the oldest go.</div>
+    <div id="flightsErr" class="bad"></div>
+    <div id="flights"></div>
+  </div>
+</dialog>
+
+<dialog id="hubDlg" aria-labelledby="hubTitle">
+  <div class="dlghead"><h2 id="hubTitle">SondeHub</h2><button class="btn small" data-close>Close</button></div>
+  <div class="dlgbody">
+    <p>sondehub.org is a public map where radio amateurs pool the weather sondes they receive. Here you can see theirs, add yours, or neither:
+      both are off until you switch them on.</p>
+    <p id="hubBlocked" class="warn hidden">Demo mode: nothing is asked or sent.</p>
+    <hr>
+    <label class="sw"><span>Show the sondes others receive</span><input type="checkbox" id="hubShow"></label>
+    <div class="muted">Asks SondeHub for the sondes within <span id="hubWithin">300</span> km. It sends an approximate area (your position rounded to half a degree), not your exact place.</div>
+    <div class="row" id="hubRadius"><span class="lbl">Radius</span>
+      <button class="btn small" data-km="100">100 km</button><button class="btn small" data-km="300">300 km</button>
+      <button class="btn small" data-km="600">600 km</button><button class="btn small" data-km="1000">1000 km</button></div>
+    <hr>
+    <label class="sw"><span>Share what I receive</span><input type="checkbox" id="hubUpload"></label>
+    <div id="hubAdmit" class="warn">SondeHub has to admit this application first; until then nothing is published.</div>
+    <label class="field"><span>Station name (required)</span><input type="text" id="hubName" maxlength="30" autocomplete="off" spellcheck="false"></label>
+    <div id="hubNameHelp" class="muted"></div>
+    <label class="sw"><span>Also share my position</span><input type="checkbox" id="hubPosition"></label>
+    <div class="muted">What is published: what each sonde says (serial number, type, time, position, altitude, speeds, sensors), its frequency and signal,
+      your station name and the name and version of this app. Your position only with the last switch. It is public and cannot be taken back.
+      The demo and iMet sondes are never sent.</div>
+    <hr>
+    <b>State</b>
+    <div id="hubState" role="status"></div>
+    <div id="hubError" class="bad"></div>
+  </div>
+</dialog>
 <script src="../static/map.js"></script>
 <script src="../static/ui.js"></script>
 <script src="static/sonde.js"></script>

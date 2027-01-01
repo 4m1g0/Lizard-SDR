@@ -78,15 +78,20 @@ With several dongles, `websdr` manages a *pool*: each app requests a receiver an
 ## Telegram
 The **✈** button sends every transcribed transmission (scanner, DMR) to a Telegram channel of yours: a voice message with its text. Off until you give it a bot and a channel; see `docs/telegram.md`.
 
+## What is sent to the Internet
+Nothing of what is received, unless you switch it on: Telegram (above), SondeHub and APRS-IS. Showing the sondes or stations of others sends the area around the receiver, rounded to half
+a degree (SondeHub) or a tenth (APRS-IS). Sharing publishes what the radio receives under the name or callsign you write, and the position only with a switch of its own (to 0.01° in APRS-IS,
+exact in SondeHub). Demo signals are never sent. Both were tested only against simulated services, and **sharing with SondeHub does not work yet**: it has to admit this application first.
+
 ## AIS (`/ais/`), DMR (`/dmr/`), radiosondes (`/sonde/`) and antennas (`/antennas/`)
 - **AIS**: ships on a map from the two marine channels at once (`docs/ais.md`).
-- **DMR**: calls of both time slots, talkers, text messages and control signalling; voice through the bundled `mbelib`, compiled by itself the first time (`docs/dmr.md`).
-- **Radiosondes**: position, height and weather data of the balloons on 400-406 MHz (`docs/radiosondes.md`).
+- **DMR**: calls of both time slots, talkers, text messages and control signalling; voice through the bundled `mbelib`, compiled by itself the first time. Clear calls are recorded on this computer to play them again: 30 minutes by default, and it can be switched off (`docs/dmr.md`).
+- **Radiosondes**: position, height and weather data of the balloons on 400-406 MHz. Past flights are kept, and the sondes others receive can be shown from [SondeHub](https://sondehub.org) (`docs/radiosondes.md`).
 - **Antennas**: dimensions, impedance, SWR and pattern of the usual designs for a frequency, cable losses, which antenna each receiver has, and a guided **field test** that measures the pattern and gain of real antennas with a known transmitter and compares them (`docs/antennas.md`).
 
 ## ADS-B (`/adsb/`), APRS (`/aprs/`) and 433 sensors (`/ism/`)
 - **ADS-B** (1090 MHz, 2 MS/s): aircraft on a map with trails, range rings and a polar range plot; squawk 7500/7600/7700 alert. Set your position to decode with a single frame (local CPR).
-- **APRS** (144.800 MHz in Europe): AFSK 1200 modem, stations on the map, TNC2 log, messages and weather; you can listen to the modem audio.
+- **APRS** (144.800 MHz in Europe): AFSK 1200 modem, stations on the map, TNC2 log, messages and weather; you can listen to the modem audio. Optional link with [APRS-IS](https://www.aprs-is.net): the stations of others on the map, and a receive-only gate (`docs/aprs.md`).
 - **Transmit** (`/tx/`, HackRF One/Pro): signal generator (CW, tone, FM, sweep) and IQ file player (`.cs8/.bin/.cu8/.cs16/.cf32`, GNSS L1 preset for cable-connected lab tests) behind explicit licence / legislation / conducted-test confirmations, exclusive radio lease, STOP button and a local transmission log with CSV export, plus **IQ capture, library, trim and replay** (capture a 433/868 MHz burst from any receiver, auto-trim it, replay it with a HackRF, resampled to a valid TX rate); tested only against stand-in tools, see `docs/tx.md`.
 - **433 sensors**: a pure-Python port of the rtl_433 protocol library (395 protocols: weather stations, TPMS, remotes, meters, alarms…, see `docs/rtl433-port.md`) and a pulse analyzer for unknown signals.
 - **LoRa → Chirps**: high-resolution spectrogram of the packet (preamble, sync, header, payload) with the ideal chirp overlaid and a dechirp mode.

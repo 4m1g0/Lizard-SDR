@@ -10,15 +10,22 @@ Server -> client JSON
 Client -> server JSON
   ``channel``  {freq_hz}: the hardware is tuned ``HW_OFFSET`` above it, so that its DC spike stays out of the way
   ``listen``   {slot: 1 | 2 | 0 = both}, together with ``audio`` {enabled};  ``clear``: empties the history
+Recordings (``calls.py``), to every page when they change: ``recordings`` {recordings, ...book} once, ``recording`` {recording},
+``recordings_gone`` {ids}, ``book`` {record, minutes, lengths, names, bytes, folder, temporary, error}.
 Audio frames are 8 kHz mono.  HTTP: ``api/calls``, ``api/messages``, ``api/events`` (JSON, ``?format=csv`` for a table).
+``api/recordings`` (GET the list), ``api/recordings/{id}.wav`` (Range; ``?download=1``), ``api/recordings/{id}`` (POST {kept?, heard?},
+DELETE), ``api/recordings/delete`` (POST {kept}: all, with the favourites too if true), ``api/recordings/settings`` (POST {record?,
+minutes?}), ``api/names`` (POST {key: "g 214" | "r 1001", name}).
 
 Another app or the shell may set ``on_call_audio(call: dict, pcm: int16 array, rate: int)``: called in the capture thread when a call
 with decoded voice ends, so it has to hand the work over and return at once.
 """
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
+import logging
 import math
 import time
 from pathlib import Path
@@ -27,9 +34,12 @@ import numpy as np
 from aiohttp import web
 
 from ..decoder import _AUDIO, DecoderApp
+from .calls import CallStore
 from .dsp import Demod, Framer
 from .tracker import Link
 from .voice import RATE, Vocoder
+
+log = logging.getLogger("websdr.dmr")
 
 HW_OFFSET = 64_000
 DEFAULT_CHANNEL = 446.15625e6
@@ -62,8 +72,17 @@ class DmrApp(DecoderApp):
         self.link = Link(self.vocoder)
         self.link.on_call_audio = self._call_audio
         self.framer: Framer | None = None
+        if "calls" not in self.opts:                    # one store for this app and its clones
+            self.opts["calls"] = CallStore(demo=self.opts.get("demo", True))
+        self.store: CallStore = self.opts["calls"]
+        self.store.listeners.append(self.push)
 
     def _call_audio(self, call: dict, pcm: np.ndarray, rate: int) -> None:
+        try:                                            # recorded whatever slot is being heard
+            heard = any(c.audio and getattr(c, "slot", 0) in (0, call["slot"]) for c in self.clients.copy())
+            self.store.add(call, pcm, heard)
+        except Exception:
+            log.exception("could not record a call")
         if self.on_call_audio is not None:
             self.on_call_audio(call, pcm, rate)
 
@@ -72,8 +91,15 @@ class DmrApp(DecoderApp):
         return self.hw["center_hz"] - HW_OFFSET
 
     # ------------------------------------------------------------ DSP
+    def _learn(self, msgs: list[dict]) -> list[dict]:
+        """The aliases of the calls that end are remembered as names of their radios."""
+        for m in msgs:
+            if m["type"] == "call" and m["event"] == "end" and m["call"]["alias"] and m["call"]["src"] is not None:
+                self.store.learn(m["call"]["src"], m["call"]["alias"])
+        return msgs
+
     def configure(self, center_hz: float, fs: float) -> None:
-        self.push(*self.link.close("retuned"))
+        self.push(*self._learn(self.link.close("retuned")))
         self.framer = Framer(Demod(fs, -HW_OFFSET))
         self.vocoder.prepare()
         self.link.freq_hz, self.link.t0 = center_hz - HW_OFFSET, time.time()
@@ -82,7 +108,11 @@ class DmrApp(DecoderApp):
     async def deactivate(self) -> None:
         await super().deactivate()
         with self.dsp_lock:
-            self.push(*self.link.close("receiver stopped"))
+            self.push(*self._learn(self.link.close("receiver stopped")))
+
+    async def shutdown(self) -> None:
+        await super().shutdown()
+        await asyncio.get_running_loop().run_in_executor(None, self.store.flush)
 
     def process(self, iq: np.ndarray) -> list[dict]:
         fr, lk = self.framer, self.link
@@ -98,7 +128,7 @@ class DmrApp(DecoderApp):
         if abs(late) > 1 and all(s.call is None for s in lk.slots.values()):      # lost samples: put the clock right between calls
             lk.t0 += late
         self._send_voice()
-        return out
+        return self._learn(out)
 
     def _send_voice(self) -> None:
         live = self.link.live
@@ -146,9 +176,10 @@ class DmrApp(DecoderApp):
                               for s in lk.slots.values()]}
 
     def backlog(self) -> list[dict]:
+        saved = {"type": "recordings", "recordings": self.store.list(), **self.store.book()}
         with self.dsp_lock:
             lk = self.link
-            return [{"type": "history", "calls": list(lk.calls)[-300:], "events": [lk._public(e) for e in lk.events][-200:],
+            return [saved, {"type": "history", "calls": list(lk.calls)[-300:], "events": [lk._public(e) for e in lk.events][-200:],
                      "active": [lk._public(s.call) for s in lk.slots.values() if s.call], "messages": [dict(m) for m in lk.messages][-200:]}]
 
     def status(self) -> dict:
@@ -194,6 +225,73 @@ class DmrApp(DecoderApp):
             return get
         for name in _CSV:
             app.router.add_get(f"/api/{name}", table(name))
+        app.router.add_get("/api/recordings", self._api_recordings)
+        app.router.add_get("/api/recordings/{id}.wav", self._api_wav)
+        app.router.add_post("/api/recordings/delete", self._api_delete_all)
+        app.router.add_post("/api/recordings/settings", self._api_settings)
+        app.router.add_post("/api/recordings/{id}", self._api_mark)
+        app.router.add_delete("/api/recordings/{id}", self._api_delete)
+        app.router.add_post("/api/names", self._api_name)
+
+    # ---- recordings
+    async def _api_recordings(self, _request):
+        return web.json_response({"recordings": self.store.list(), **self.store.book()})
+
+    async def _api_wav(self, request):
+        rid = request.match_info["id"]
+        p = self.store.path(rid)
+        if p is None:
+            return web.json_response({"error": "no such recording"}, status=404)
+        headers = {"Content-Type": "audio/wav", "Cache-Control": "private, max-age=3600"}
+        if request.query.get("download"):
+            r = next((r for r in self.store.list() if r["id"] == rid), {})
+            name = ["DMR", time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(r.get("t_start", 0))), f"S{int(r.get('slot') or 0)}"]
+            name += [f"{k}{int(r[f])}" for k, f in (("to", "dst"), ("from", "src")) if r.get(f) is not None]
+            headers["Content-Disposition"] = f'attachment; filename="{"_".join(name)}.wav"'
+        return web.FileResponse(p, headers=headers)
+
+    async def _changes(self, request) -> dict:
+        """The body of a request that changes something (the server refuses those of other sites)."""
+        try:
+            d = await request.json() if request.can_read_body else {}
+            if not isinstance(d, dict):
+                raise ValueError
+        except ValueError:
+            raise web.HTTPBadRequest(text='{"error": "JSON object expected"}', content_type="application/json")
+        return d
+
+    async def _api_mark(self, request):
+        d = await self._changes(request)
+        flags = {k: d[k] for k in ("kept", "heard") if k in d}
+        if not flags or not all(isinstance(v, bool) for v in flags.values()):
+            return web.json_response({"error": "kept or heard must be true or false"}, status=400)
+        rec = self.store.mark(request.match_info["id"], **flags)
+        return web.json_response(rec or {"error": "no such recording"}, status=200 if rec else 404)
+
+    async def _api_delete(self, request):
+        ok = self.store.delete(request.match_info["id"])
+        return web.json_response({"deleted": int(ok)}, status=200 if ok else 404)
+
+    async def _api_delete_all(self, request):
+        kept_too = (await self._changes(request)).get("kept") is True
+        n = await asyncio.get_running_loop().run_in_executor(None, self.store.delete_all, kept_too)
+        return web.json_response({"deleted": n})
+
+    async def _api_settings(self, request):
+        d = await self._changes(request)
+        try:
+            await asyncio.get_running_loop().run_in_executor(None, lambda: self.store.set(d.get("record"), d.get("minutes")))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(self.store.book())
+
+    async def _api_name(self, request):
+        d = await self._changes(request)
+        try:
+            self.store.name(d.get("key"), d.get("name"))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(self.store.book())
 
     def demo_install(self, device) -> None:
         from .synth import DmrDemo
