@@ -5,6 +5,7 @@ import asyncio
 import hmac
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -29,6 +30,23 @@ EXTRA_INSTANCES = 3                    # dormant clones pre-mounted per app (aio
 class _Instance:
     def __init__(self, app) -> None:
         self.app, self.created = app, False
+
+
+def same_origin(request: web.Request) -> None:
+    """A page of another site open in the same browser must not be able to change or read anything here."""
+    o = request.headers.get("Origin")
+    # X-Forwarded-Host: the name the browser used, behind a proxy; a page cannot write it in a request to another site.
+    # An isolated frame says "null": no host, so it never matches.
+    if o and urlsplit(o).netloc.lower() not in {request.host.lower(), request.headers.get("X-Forwarded-Host", request.host).lower()}:
+        raise web.HTTPForbidden(text=json.dumps({"error": "request from another site"}), content_type="application/json")
+
+
+@web.middleware
+async def origin_middleware(request: web.Request, handler):
+    """Browsers let any page open a WebSocket to any site, and the ones of the apps take orders. /mcp has its own rules."""
+    if (request.method not in ("GET", "HEAD") or "Upgrade" in request.headers) and not request.path.startswith("/mcp"):
+        same_origin(request)
+    return await handler(request)
 
 
 @web.middleware
@@ -365,19 +383,10 @@ async def api_remote(request: web.Request):
     return web.json_response(_devices(manager))
 
 
-def _same_origin(request: web.Request) -> None:
-    """A page of another site open in the same browser must not be able to redirect the messages."""
-    from urllib.parse import urlsplit
-    o = request.headers.get("Origin")
-    if o and urlsplit(o).netloc.lower() != request.host.lower():
-        raise web.HTTPForbidden(text=json.dumps({"error": "request from another site"}), content_type="application/json")
-
-
 async def api_telegram(request: web.Request):
     """Settings of the Telegram channel (the token goes in but never comes out)."""
     n = request.app[NOTIFY_KEY]
     if request.method == "POST":
-        _same_origin(request)
         try:
             n.configure(await _body(request))
         except (ValueError, TypeError, AttributeError) as e:
@@ -386,7 +395,6 @@ async def api_telegram(request: web.Request):
 
 
 async def api_telegram_test(request: web.Request):
-    _same_origin(request)
     n = request.app[NOTIFY_KEY]
     try:
         await asyncio.get_running_loop().run_in_executor(None, n.test)
@@ -513,7 +521,7 @@ async def api_rescan(request: web.Request):
 
 def create_shell(apps, manager, token: str | None = None, instances: int = EXTRA_INSTANCES,
                  settings: Settings | None = None, notifier: TelegramNotifier | None = None) -> web.Application:
-    shell = web.Application(middlewares=[auth_middleware])
+    shell = web.Application(middlewares=[origin_middleware, auth_middleware])
     shell.on_response_prepare.append(_revalidate_ui_files)
     originals = list(apps)
     inst_map: dict[str, list[_Instance]] = {}
