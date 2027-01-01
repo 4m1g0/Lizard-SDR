@@ -32,13 +32,27 @@ function wsUrl() {
 }
 function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 let deepLinked = false;
+/* The tuning belongs to each connection and the server forgets it when the connection is lost: the page keeps it and asks for it again. */
+const VFO_KEY = 'fm.vfo' + location.pathname;            // each copy of the application has its own
+let restoring = 0;                                       // until this time the server may still be telling its default tuning
+function savedVfo() {
+  try { const v = JSON.parse(localStorage.getItem(VFO_KEY)); return v && v.freq_hz > 0 && MODES[v.mode] ? v : null; } catch (e) { return null; }
+}
+function restoreVfo() {
+  const v = savedVfo();
+  if (!v) return;
+  restoring = Date.now() + 5000;
+  Object.assign(S.vfo, v); fillVfo();
+  send({...v, type: 'restore'});
+}
 function connect() {
   ws = new WebSocket(wsUrl());
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => {
     wsOk = true; retry = 1000; setConn(); send({type: 'audio', enabled: S.audioOn && !S.muted});
     const qp = new URLSearchParams(location.search), qf = parseFloat(qp.get('freq')), qm = qp.get('mode');
-    if (qf > 0 && !deepLinked) {           // deep link from another app: ?freq=<Hz>&mode=wfm|nfm|am|usb|lsb
+    if (!(qf > 0) || deepLinked) restoreVfo();
+    else {           // deep link from another app: ?freq=<Hz>&mode=wfm|nfm|am|usb|lsb
       deepLinked = true;
       if (qm && MODES[qm]) send({type: 'mode', mode: qm, bandwidth_hz: MODES[qm].def});
       send({type: 'tune', freq_hz: qf});
@@ -67,12 +81,14 @@ function onState(m) {
     S.combined = m.combined || null;
     fillHw();
   }
-  if (m.vfo) {
+  if (m.restored) restoring = 0;
+  if (m.vfo && Date.now() > restoring) {
     const keepFreq = dragging || Date.now() - lastTune < 400;
     const f = S.vfo.freq_hz;
     Object.assign(S.vfo, m.vfo);
     if (keepFreq) S.vfo.freq_hz = f;
     fillVfo();
+    try { localStorage.setItem(VFO_KEY, JSON.stringify(S.vfo)); } catch (e) { /* private window */ }
   }
   if (m.signal) { S.level = m.signal.level_db; S.stereo = !!m.signal.stereo; S.rdsLock = !!m.signal.rds; fillSignal(); }
   const eb = $('errBox');

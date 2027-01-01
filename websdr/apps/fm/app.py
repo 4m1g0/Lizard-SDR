@@ -626,6 +626,33 @@ class FmApp(SdrApp):
             c.ctl.append(self._state_json(c))
             c.wake.set()
 
+    async def _restore(self, c: Client, msg: dict) -> None:
+        """A page that comes back (the connection was lost, or it was reloaded) asks for the tuning it had; also while the receiver is
+        busy, for when it is free.  The receiver is not moved if somebody else is listening."""
+        f, mode, bw = float(msg["freq_hz"]), msg["mode"], float(msg["bandwidth_hz"])
+        db, us = msg.get("squelch_db"), int(msg.get("deemph_us", 50))
+        try:
+            if not MIN_FREQ <= f <= MAX_FREQ or mode not in MODES or not 1000 <= bw <= 400000 or us not in (0, 50, 75):
+                raise ValueError("the tuning to restore is not valid")
+            db = None if db is None else float(db)
+            with c.lock:
+                c.demod.configure(mode, bw)
+                c.demod.squelch_db, c.demod.deemph_us = db, float(us)
+            c.vfo.update(mode=mode, bandwidth_hz=bw, squelch_db=db, deemph_us=us)
+            self._rds_reset(c)
+            fs = self.hw["sample_rate"]
+            inside = abs(f - self.hw["center_hz"]) <= USABLE_SPAN * fs
+            if inside or len(self.clients) == 1:
+                if self._running:
+                    await self._tune(c, f)
+                else:
+                    c.vfo["freq_hz"] = f
+                    if not inside:
+                        self.hw["center_hz"] = f + 0.25 * fs
+        finally:
+            c.ctl.append(json.dumps({**json.loads(self._state_json(c)), "restored": True}))
+            c.wake.set()
+
     # ------------------------------------------------------------ http / ws
     def subapp(self) -> web.Application:
         app = web.Application()
@@ -717,6 +744,8 @@ class FmApp(SdrApp):
             await self._rewind_command(c, kind, msg)
         elif kind == "resume":
             await self.activate()
+        elif kind == "restore":
+            await self._restore(c, msg)
         elif not self._running and not (c.pb is not None and kind in ("tune", "mode", "squelch", "deemph")):
             raise DeviceError(self.error or "receiver is not running")
         elif kind == "tune":
