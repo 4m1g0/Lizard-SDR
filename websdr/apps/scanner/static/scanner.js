@@ -262,6 +262,14 @@ function rowDate(t) {
   const d = new Date(t * 1000), n = new Date();
   return d.toDateString() === n.toDateString() ? 'today' : `${d.getDate()} ${d.toLocaleString('en', {month: 'short'})}`;
 }
+const canShare = !!navigator.canShare && navigator.canShare({files: [new File([], 'a.wav', {type: 'audio/wav'})]});
+const wavName = (r) => `lizard-sdr_${new Date(r.t_start * 1000).toISOString().slice(0, 19).replace(/\D/g, '')}_${mhz(r.freq_hz || 0)}MHz.wav`;
+async function shareRow(r) {
+  try {
+    const blob = await (await fetch(`api/audio/${r.id}.wav${tokq}`)).blob();
+    await navigator.share({files: [new File([blob], wavName(r), {type: 'audio/wav'})], text: r.text || ''});
+  } catch (e) { if (e.name !== 'AbortError') banner('Could not share it: ' + e.message, 5000); }
+}
 function rowHtml(r) {
   const band = bandOf(r), d = new Date(r.t_start * 1000);
   const title = r.label || bandName(band) || r.mode.toUpperCase();
@@ -273,6 +281,8 @@ function rowHtml(r) {
     `<div class="fq">${r.freq_hz ? mhz(r.freq_hz) : '–'}<small>${esc(r.mode.toUpperCase())} · ${fmtDur(r.duration_s)}${r.snr_db != null ? ' · ' + r.snr_db + ' dB' : ''}</small></div>` +
     `<div class="txt${r.text ? '' : ' empty'}">${txt}${badges(r)}</div>` +
     `<div class="act">${r.path ? '<button class="btn small" data-act="play" title="Play (or click the row)">▶</button>' : ''}` +
+    (r.path ? `<a class="btn small" href="api/audio/${r.id}.wav${tokq}" download="${wavName(r)}" title="Save the audio" aria-label="Save the audio">⤓</a>` +
+      (canShare ? '<button class="btn small" data-act="share" title="Share the audio" aria-label="Share the audio">📤</button>' : '') : '') +
     `${r.source === 'scan' ? '<button class="btn small" data-act="lock" title="Never stop on this frequency">🔒</button>' : ''}` +
     `<button class="btn small star" data-act="keep" aria-pressed="${!!r.kept}" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button>` +
     `<button class="btn small" data-act="retry" title="Transcribe again">↻</button><button class="btn small bad" data-act="del" title="Delete">✕</button></div></div>`;
@@ -347,9 +357,10 @@ function updateRow(r) {
 }
 async function rowAction(e) {
   const tx = e.target.closest('.tx');
-  if (!tx || e.target.closest('audio')) return;
+  if (!tx || e.target.closest('audio, a')) return;
   const id = +tx.dataset.id, b = e.target.closest('button[data-act]');
   if (!b || b.dataset.act === 'play') { openRow(id); return; }
+  if (b.dataset.act === 'share') { shareRow(S.rows.get(id)); return; }
   if (b.dataset.act === 'del') {
     if (!confirm((S.rows.get(id) || {}).kept ? 'This one is a ★ favourite. Delete it and its audio?' : 'Delete this transmission and its audio?')) return;
     await api('log/' + id, {method: 'DELETE'}).catch((x) => banner(x.message, 5000));

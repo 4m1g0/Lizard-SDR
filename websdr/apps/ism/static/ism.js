@@ -230,7 +230,7 @@ function drawPulses() {
     t = b + Math.min(tr.gaps[i], 1e5);
   } g.stroke();
   // time ruler
-  g.fillStyle = '#8b97a8'; g.font = '10px system-ui'; const span = view.t1 - view.t0, step = niceStep(span / 8);
+  g.fillStyle = '#8b97a8'; g.font = '10px system-ui'; const span = view.t1 - view.t0, step = niceStep(span / Math.max(2, Math.min(8, w / 80)));
   for (let x = Math.ceil(view.t0 / step) * step; x < view.t1; x += step) { const px = sx(x); g.fillRect(px, h - 16, 1, 5); g.fillText(fmtUs(x), px + 2, h - 3); }
 }
 function firstPulseOffset() { // offset in us of first pulse inside the trace (pre-roll of the burst buffer)
@@ -246,9 +246,21 @@ function fmtUs(t) { return t >= 1000 ? (t / 1000).toFixed(t % 1000 ? 1 : 0) + ' 
   const cv = $('pulseCv'); let drag = null;
   cv.addEventListener('wheel', e => { if (!view) return; e.preventDefault(); const r = cv.getBoundingClientRect(), f = (e.clientX - r.left) / r.width, c = view.t0 + f * (view.t1 - view.t0), k = e.deltaY < 0 ? 0.8 : 1.25;
     view = { t0: c - (c - view.t0) * k, t1: c + (view.t1 - c) * k }; drawPulses(); }, { passive: false });
-  cv.addEventListener('mousedown', e => { drag = { x: e.clientX, v: { ...view } }; cv.style.cursor = 'grabbing'; });
-  window.addEventListener('mouseup', () => { drag = null; cv.style.cursor = 'grab'; });
-  window.addEventListener('mousemove', e => { if (!drag || !view) return; const r = cv.getBoundingClientRect(), dx = (e.clientX - drag.x) / r.width * (drag.v.t1 - drag.v.t0); view = { t0: drag.v.t0 - dx, t1: drag.v.t1 - dx }; drawPulses(); });
+  const ptrs = new Map();                                 // two fingers zoom, one pans
+  cv.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, e.clientX); cv.setPointerCapture(e.pointerId); drag = ptrs.size === 1 && view ? { x: e.clientX, v: { ...view } } : null; cv.style.cursor = 'grabbing'; });
+  const release = e => { ptrs.delete(e.pointerId); drag = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', release);
+  cv.addEventListener('pointercancel', release);
+  cv.addEventListener('pointermove', e => {
+    const r = cv.getBoundingClientRect();
+    if (ptrs.size === 2 && ptrs.has(e.pointerId)) {
+      const [a, b] = [...ptrs.values()]; ptrs.set(e.pointerId, e.clientX);
+      const [c, d] = [...ptrs.values()], before = Math.abs(a - b), after = Math.abs(c - d);
+      if (view && before > 10 && after > 10) { const m = view.t0 + ((c + d) / 2 - r.left) / r.width * (view.t1 - view.t0), k = before / after; view = { t0: m - (m - view.t0) * k, t1: m + (view.t1 - m) * k }; drawPulses(); }
+      return;
+    }
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e.clientX);
+    if (!drag || !view) return; const dx = (e.clientX - drag.x) / r.width * (drag.v.t1 - drag.v.t0); view = { t0: drag.v.t0 - dx, t1: drag.v.t1 - dx }; drawPulses(); });
   cv.addEventListener('dblclick', () => { view = null; drawPulses(); });
 })();
 function drawHist() {
@@ -260,7 +272,7 @@ function drawHist() {
   g.globalAlpha = .85;
   for (const [arr, col] of [[hp, '#3ddc97'], [hg, '#ffb84d']]) { g.fillStyle = col; for (const [x, n] of arr) g.fillRect(sx(x), sy(n), Math.max(2, (w - 12) * 20 / xmax), h - 16 - sy(n)); }
   g.globalAlpha = 1; g.fillStyle = '#8b97a8'; g.font = '10px system-ui';
-  const step = niceStep(xmax / 6); for (let x = 0; x < xmax; x += step) { g.fillRect(sx(x), h - 16, 1, 4); g.fillText(x >= 1000 ? (x / 1000) + ' ms' : x, sx(x) + 2, h - 4); }
+  const step = niceStep(xmax / Math.max(2, Math.min(6, w / 70))); for (let x = 0; x < xmax; x += step) { g.fillRect(sx(x), h - 16, 1, 4); g.fillText(x >= 1000 ? (x / 1000) + ' ms' : x, sx(x) + 2, h - 4); }
   g.fillStyle = '#3ddc97'; g.fillText('■ pulses', w - 110, 12); g.fillStyle = '#ffb84d'; g.fillText('■ gaps', w - 55, 12);
 }
 window.addEventListener('resize', () => { drawPulses(); drawHist(); });

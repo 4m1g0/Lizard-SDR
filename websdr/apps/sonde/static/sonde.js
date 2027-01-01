@@ -230,9 +230,18 @@
       `<div><b>${s.rate == null ? '—' : (s.rate > 0 ? '+' : '') + num(s.rate, 1, ' m/s')}</b><span>vertical speed ${tip('Positive going up (about +5 m/s under the balloon), negative falling.')}</span></div>` +
       `<div><b>${num(s.temp, 1, ' °C')}</b><span>air temperature</span></div></div>` +
       `<div class="kv">${kv.join('')}</div>${est}` +
-      (s.lat == null ? '' : `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${['csv', 'gpx', 'kml'].map(file).join('')}<a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a></div>`);
+      (s.lat == null ? '' : `<div class="row" style="margin-top:8px"><span class="muted">Download the flight</span>${['csv', 'gpx', 'kml'].map(file).join('')}<button class="btn small" data-png title="Picture of the flight graphs as they are shown">PNG</button><a class="btn small" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a></div>`);
     if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
   }
+
+  // The canvas is transparent (its background is CSS): paint it before saving the picture.
+  $('detail').addEventListener('click', e => {
+    if (!e.target.closest('[data-png]')) return;
+    const cv = $('prof'), out = document.createElement('canvas');
+    out.width = cv.width; out.height = cv.height;
+    const g = out.getContext('2d'); g.fillStyle = '#0b0f14'; g.fillRect(0, 0, out.width, out.height); g.drawImage(cv, 0, 0);
+    const a = document.createElement('a'); a.href = out.toDataURL('image/png'); a.download = `${sel}-graphs.png`; a.click();
+  });
 
   // ---------------------------------------------------------------- canvases
   function fit(cv) {

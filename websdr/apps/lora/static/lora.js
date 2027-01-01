@@ -300,20 +300,26 @@ function setChannel(f, bw, immediate) {
   if (immediate) { clearTimeout(chTimer); go(); } else if (!chTimer) chTimer = setTimeout(go, 80);
 }
 const an = $('analyzer');
+let tap = null;
+an.addEventListener('pointercancel', () => { tap = null; if (dragging) { dragging = false; setChannel(null, null, true); } });
 const xInAn = e => { const r = an.getBoundingClientRect(); return [e.clientX - r.left, r.width]; };
 an.addEventListener('pointerdown', e => {
   if (e.target.closest('.tools')) return;
   const [x, w] = xInAn(e);
+  if (e.pointerType === 'touch') { tap = {x: e.clientX, y: e.clientY}; return; }   // it may be a vertical scroll: wait
   if (S.multi) { send({type: 'focus', freq_hz: xToF(x, w)}); return; }          // the nearest of the channels
   dragging = true; an.setPointerCapture(e.pointerId);
   setChannel(Math.round(xToF(x, w) / 1000) * 1000);
 });
 an.addEventListener('pointermove', e => {
   const [x, w] = xInAn(e); hoverX = x;
+  if (tap && !S.multi && Math.abs(e.clientX - tap.x) > 8 && Math.abs(e.clientX - tap.x) > Math.abs(e.clientY - tap.y)) { tap = null; dragging = true; an.setPointerCapture(e.pointerId); }
   const h = $('hover'); h.style.display = 'block'; h.textContent = fmtMHz(xToF(x, w), 4) + ' MHz';
   if (dragging) setChannel(Math.round(xToF(x, w) / 1000) * 1000);
 });
-an.addEventListener('pointerup', e => { if (!dragging) return; dragging = false; setChannel(null, null, true); });
+an.addEventListener('pointerup', e => {
+  if (tap) { tap = null; const [x, w] = xInAn(e); if (S.multi) send({type: 'focus', freq_hz: xToF(x, w)}); else setChannel(Math.round(xToF(x, w) / 1000) * 1000, null, true); return; }
+  if (!dragging) return; dragging = false; setChannel(null, null, true); });
 an.addEventListener('pointerleave', () => { hoverX = -1; $('hover').style.display = 'none'; });
 an.addEventListener('wheel', e => {
   e.preventDefault();

@@ -155,6 +155,7 @@ button.brand:hover{color:var(--accent)}
 .home li button{display:grid;grid-template-columns:28px 130px 1fr;gap:8px;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-radius:8px;color:var(--text);font:inherit;padding:8px;cursor:pointer}
 .home li button:hover{background:#4cc2ff1a}
 .home li span:last-child{color:var(--mute);font-size:14px}
+.home li small{display:block;font-size:12px;opacity:.75}
 .home section.nohwbox{flex-basis:100%;background:#3a2f12;border-color:#5b4a1c;padding:12px 16px;margin-bottom:8px}
 .nohwbox h2{margin:0 0 4px;color:var(--warn);font-size:16px;text-transform:none;letter-spacing:0}
 .nohwbox ol{margin:8px 0;padding-left:20px}
@@ -162,3 +163,56 @@ button.brand:hover{color:var(--accent)}
 .nohw{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;background:#3a2f12;border:1px solid #5b4a1c;color:var(--warn);border-radius:10px;padding:8px 12px;white-space:nowrap}
 .nohw .btn{margin-left:8px}
 @media (max-width:760px){.home li button{grid-template-columns:28px 1fr}.home li span:last-child{grid-column:2}}
+
+/* phones and other touch screens */
+body{height:100dvh}
+.menu{max-width:min(340px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow-y:auto}
+.panel{max-height:calc(100dvh - 80px)}
+@media (pointer:coarse){
+  .app .open{min-width:40px}
+  .app .kebab{min-width:36px;opacity:1}
+  .more{min-width:44px}
+  .devchip{min-height:40px;min-width:44px}
+  button.brand{min-width:32px}
+  .menu .it,.btn,.phead button,.pick .grid button,.toast .x{min-height:40px}
+  .toast .x{min-width:40px}
+  .layouts button{padding:11px}
+}
+@media (max-width:760px),(pointer:coarse){
+  .panel input:not([type=checkbox]),.panel select{font-size:16px;min-height:40px}
+}
+@media (max-width:760px){
+  .bar{gap:4px;padding:0 6px}
+  .layouts{display:none}
+  .apps .app:not(.sel){display:none}                                     /* the menu next to it has them all */
+  .app .open{padding-left:6px;gap:5px;min-width:0}
+  .app .open .t{overflow:hidden;text-overflow:ellipsis;max-width:26vw}
+  .more::before{content:"All ";font-size:13px}
+  .more{border:1px solid var(--line);border-radius:8px;height:40px;align-self:center;padding:0 8px;white-space:nowrap}
+  .devchip{padding:4px 8px}
+  #tgDot,#mcpDot{margin-left:3px}
+  #devText{gap:6px}
+  .panel{left:8px;right:8px;width:auto;top:56px}
+  .toasts{left:8px;right:8px;bottom:8px;max-width:none}
+  .nohw{white-space:normal;width:calc(100% - 24px);text-align:center}
+}
+@media (max-height:500px) and (pointer:coarse){
+  .bar{height:42px}
+  .layouts{display:none}
+  .panel{top:46px;max-height:calc(100dvh - 54px)}
+  .devchip{min-height:36px}
+}
+@media (max-width:760px){
+  .apps,.apps .app.sel{min-width:0}
+  .apps .app.sel{flex:0 1 auto}
+  .app .open{overflow:hidden}
+  .app .open .t{min-width:0}
+  .spacer{flex:1 0 0}
+  .bar{gap:3px}
+}
+@media (max-width:420px){
+  .app .open .ico{display:none}
+  .app .kebab{min-width:30px;padding:0}
+  .devchip{min-width:38px;padding:4px 5px}
+  .more{padding:0 6px}
+}

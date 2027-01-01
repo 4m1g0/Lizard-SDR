@@ -135,7 +135,7 @@ def ensure_deps(progress: Progress | None = None, runner=None) -> None:
                                  f"Run: {sys.executable} -m pip install {' '.join(PIP_SPEC)}")
     if not importable():
         progress.set("error", "installed but cannot be imported")
-        raise WhisperUnavailable("the speech engine was installed but cannot be imported; restart websdr")
+        raise WhisperUnavailable("the speech engine was installed but cannot be imported; restart Lizard SDR")
     progress.set("idle", "speech engine installed")
 
 

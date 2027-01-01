@@ -67,6 +67,7 @@ sounding). Pointing at or touching a graph marks that instant in every graph and
 
 The flight can be downloaded as **CSV** (one row per position, units in the column names: `lat_deg`, `alt_m`, `speed_ms`, `climb_ms`, `temp_c`,
 `humidity_pct`, `pressure_hpa`…), **GPX** and **KML**.
+**PNG** saves a picture of the flight graphs as they are shown.
 
 ## HTTP and WebSocket
 

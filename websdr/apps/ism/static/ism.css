@@ -78,3 +78,26 @@ canvas{max-width:100%}
 @media(max-width:1100px){.page{flex-direction:column}.side{flex:none;width:100%}.ana{flex-direction:column}.unk{flex:none;width:100%}}
 .dev .extra{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:11px}
 .kv{color:var(--mute)}
+
+/* phones and touch screens */
+.mainc,.side,.card{min-width:0}
+#pulseCv{touch-action:pan-y}
+@media (pointer:coarse){
+  .btn,.seg button,select,input:not([type=checkbox]):not([type=radio]):not([type=range]),summary{min-height:40px}
+  a.btn{display:inline-flex;align-items:center}
+  input[type=range]{min-height:32px}
+  input[type=checkbox]{width:20px;height:20px}
+  .tl{min-height:40px}
+  .unkitem{min-height:40px}
+  table.log th,table.log td{padding-top:11px;padding-bottom:11px}
+}
+@media (max-width:760px),(max-height:500px) and (pointer:coarse){
+  input,select{font-size:16px!important}
+  .page{flex-direction:column;align-items:stretch;padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom))}
+  .side{flex:none;width:100%}
+  .card{padding:8px}
+  .card h3,.card h3 .muted{flex-wrap:wrap}
+  .ana{flex-direction:column;align-items:stretch}.unk{flex:none;width:100%}.unklist{max-height:200px}
+  .anaRow{grid-template-columns:minmax(0,1fr)}
+  .logwrap{max-height:55dvh}
+}

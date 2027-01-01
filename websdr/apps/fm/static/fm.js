@@ -303,16 +303,19 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') { tune(S.vfo.freq_hz - stepHz(), true); e.preventDefault(); }
 });
 
-// mouse over the analyzer
+// mouse or finger over the analyzer
 const an = $('analyzer');
+let touchX = null;
 function xInAn(e) { const r = an.getBoundingClientRect(); return [e.clientX - r.left, r.width]; }
 an.addEventListener('pointerdown', e => {
   if (e.target.closest('.tools')) return;
+  if (e.pointerType === 'touch') { touchX = e.clientX; return; }     // it may be the start of a scroll: wait
   dragging = true; an.setPointerCapture(e.pointerId);
   const [x, w] = xInAn(e); tune(snap(xToF(x, w)));
 });
 an.addEventListener('pointermove', e => {
   const [x, w] = xInAn(e);
+  if (touchX !== null && Math.abs(e.clientX - touchX) > 8) { touchX = null; dragging = true; an.setPointerCapture(e.pointerId); }
   if (dragging) tune(snap(xToF(x, w)));
   hoverX = e.target.closest('.tools') ? -1 : x;
   const hv = $('hover');
@@ -322,8 +325,11 @@ an.addEventListener('pointermove', e => {
     hv.textContent = fmtMHz(xToF(x, w), 3) + ' MHz · ' + S.sm[i].toFixed(0) + ' dB';
   } else hv.style.display = 'none';
 });
-an.addEventListener('pointerup', () => { dragging = false; flushTune(); });
-an.addEventListener('pointercancel', () => { dragging = false; });
+an.addEventListener('pointerup', e => {
+  if (touchX !== null) { touchX = null; const [x, w] = xInAn(e); tune(snap(xToF(x, w))); }     // a tap
+  dragging = false; flushTune();
+});
+an.addEventListener('pointercancel', () => { touchX = null; dragging = false; });
 an.addEventListener('pointerleave', () => { hoverX = -1; $('hover').style.display = 'none'; });
 an.addEventListener('dblclick', e => {
   if (e.target.closest('.tools') || (window.FMR && FMR.past())) return;

@@ -150,3 +150,71 @@ input[type=range]{accent-color:var(--accent);vertical-align:middle}
 .sbopt.bad i{color:var(--bad)}
 .sbmsg{min-height:16px;font-size:12px;color:var(--warn)}
 code{font-size:12px}
+
+/* touch screens: a vertical swipe on the spectrum scrolls the page; on the waterfall it moves through time */
+@media (pointer:coarse){
+  .analyzer{touch-action:pan-y}
+  .wfwrap{touch-action:none}
+}
+@media (max-width:640px){
+  header.tool{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch}
+  header.tool>*{min-width:0}
+  header.tool .freqbox,header.tool .group.rds,header.tool .group.audio,header.tool>.group:nth-child(2),header.tool .conn,header.tool details.moreopts[open]{grid-column:1/-1}
+  header.tool .group.meter{min-width:0}
+  header.tool .group.rds{max-width:none}
+  header.tool>.group:nth-child(2){flex-direction:row;flex-wrap:wrap;align-items:center}
+  header.tool>.group:nth-child(2) .lbl{display:none}
+  .seg{display:flex;flex:1}.seg button{flex:1;padding:6px 4px}
+  .digits{font-size:30px}
+  .freqsub{flex-wrap:wrap}.freqin{flex:1;width:80px}
+  .group.audio .row input[type=range]{flex:1;min-width:0}
+  .body{padding:8px}
+  .tools{position:static;flex:none;flex-wrap:wrap;justify-content:space-between;border-width:1px 0 0;border-radius:0}
+  #scrub{flex-basis:100%;order:1}
+  .rwsel{min-width:0}
+  .savebox{position:fixed;left:8px;right:8px;bottom:8px;width:auto;max-height:calc(100dvh - 16px);overflow:auto}
+}
+/* a phone lying down: a low toolbar, so that the spectrum is on screen */
+@media (max-height:500px) and (pointer:coarse){
+  header.tool{gap:4px;padding:4px;align-items:center}
+  header.tool .group{padding:2px 6px;flex-direction:row;flex-wrap:wrap;align-items:center}
+  header.tool>.group:nth-child(2) .lbl,header.tool .group.audio .lbl,.smticks{display:none}
+  .digits{font-size:24px}
+  .group.meter{min-width:0}.group.meter .smeter{width:110px}
+  header.tool .group.rds{min-width:0;max-width:230px;flex-direction:column;align-items:stretch}
+  .rdsps{font-size:18px}
+  header.tool input[type=range]{width:110px}
+  .banner{padding:3px 10px}
+  .body{padding:6px}
+}
+/* phone, upright: the controls in as few rows as possible, so that the spectrum is on the first screen */
+@media (max-width:640px){
+  header.tool{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;position:relative;align-items:stretch}
+  header.tool>.freqbox,header.tool>.group:nth-child(2),header.tool>.group.rds{flex:1 0 100%}
+  header.tool .group{padding:3px 6px;gap:2px}
+  header.tool>.group.meter,header.tool>.group:nth-child(6){flex:1 1 0;min-width:0}
+  header.tool>.group.audio{flex:1 1 0;min-width:0;justify-content:center}
+  header.tool>.group.audio .lbl,.smticks{display:none}
+  header.tool>.group:nth-child(6) input[type=range]{min-height:32px;width:100%}
+  header.tool>details.moreopts{flex:0 0 auto}
+  header.tool>details.moreopts>summary{max-width:96px;line-height:1.2;font-size:12px}
+  header.tool>details.moreopts[open]{flex-basis:100%}
+  header.tool>details.moreopts[open]>summary{max-width:none}
+  header.tool>.conn{position:absolute;right:8px;top:8px;margin:0;font-size:11px}
+  .rdsrt{height:15px}.rdsps{font-size:18px}
+  header.tool .group.rds:has(.rdsps.none){flex-direction:row;align-items:center;gap:8px;justify-content:flex-start}
+  .group.rds:has(.rdsps.none) .rdsrt{display:none}
+  .group.rds:has(.rdsps.none) .rdsps{min-width:0}
+  #audioHint{padding:1px 8px;font-size:11px;line-height:1.3}
+}
+@media (max-width:640px){
+  header.tool>.freqbox{order:1}header.tool>.group:nth-child(2){order:2}
+  header.tool>.group.meter,header.tool>.group:nth-child(6){order:3;flex:1 1 calc(50% - 3px)}
+  header.tool>.group.rds{order:4}header.tool>.group.audio{order:5;flex:1 1 calc(100% - 110px)}
+  header.tool>details.moreopts{order:6}
+  header.tool>.group.audio .row{flex-wrap:nowrap;gap:6px}
+  header.tool>.group.audio .btn{white-space:nowrap;flex:none}
+  header.tool>.group.audio input[type=range]{flex:1;width:40px;min-width:40px}
+  header.tool>details.moreopts[open]{order:9}
+}
+@media (max-width:640px){body header.tool{gap:5px;padding:5px 8px}}      /* ui.css comes later and would win */

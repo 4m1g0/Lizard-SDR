@@ -64,8 +64,41 @@ const modOf = p => hops(p) ? `LR-FHSS ${p.data_rate ? p.data_rate.replace(/^\S+ 
 function time(t) { const d = new Date(t * 1000); return d.toLocaleTimeString('en-GB') + '.' + Math.floor(d.getMilliseconds() / 100); }
 let queued = 0;
 function renderList() { if (!queued) queued = requestAnimationFrame(list); }
+/* LoRaWAN devices heard, from the packets of the list (oldest first) */
+function devices() {
+  const all = new Map();
+  for (const p of [...P.all.values()].sort((a, b) => a.t - b.t)) {
+    const l = p.debug && p.debug.lorawan, id = l && (l.devaddr || l.dev_eui);
+    if (!id || p.decoded && p.decoded.crc_ok === false) continue;
+    const d = all.get(id) || {id, up: 0, down: 0, joins: 0, lost: 0, got: 0, fcnt: null};
+    all.set(id, d); d.last = p;
+    if (!l.devaddr) { d.joins++; continue; }
+    if (!l.uplink) { d.down++; continue; }
+    d.up++;
+    const c = l.fcnt_track || {};
+    if (!c.duplicate) { d.got++; d.lost += Math.max(0, c.gap || 0); d.fcnt = l.fcnt32 != null ? l.fcnt32 : l.fcnt16; }
+  }
+  $('lwBody').innerHTML = [...all.values()].sort((a, b) => b.last.t - a.last.t).map(d =>
+    `<tr><td>${esc(d.id)}</td><td>${d.up}</td><td>${d.down}</td><td>${d.joins}</td><td>${fx(d.last.snr_db)} dB</td><td>${d.got ? d.lost + ' (' + Math.round(100 * d.lost / (d.got + d.lost)) + ' %)' : '—'}</td><td>${d.fcnt == null ? '—' : d.fcnt}</td><td>${time(d.last.t)}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="dim">No LoRaWAN devices heard yet.</td></tr>';
+}
+/* Meshtastic traceroutes in the packet list: a request grows on its way out, the reply carries both ways */
+function routes() {
+  const out = [];
+  for (const p of [...P.all.values()].sort((a, b) => b.t - a.t)) {
+    const m = p.debug && p.debug.meshtastic, x = m && m.data, r = x && x.portnum === 70 && x.decoded;
+    if (!r) continue;
+    const h = m.header || {}, from = h.sender_str || '?', to = h.dest_str || '?', reply = !!x.request_id;
+    const path = (a, mid, b, snr) => [a, ...(mid || []), b].map((n, i) => esc(n) + (i && snr && snr[i - 1] != null && snr[i - 1] > -32 ? ` <span class="dim">(${fx(snr[i - 1])} dB)</span>` : '')).join(' → ');
+    out.push(`<div><span class="dim">${time(p.t)} ${reply ? 'reply' : 'request'}</span> ${reply ? path(to, r.route, from, r.snr_towards_db) : path(from, r.route, '… ' + to, r.snr_towards_db)}` +
+      (reply && (r.route_back || (r.snr_back_db || []).length) ? `<br><span class="dim">back</span> ${path(from, r.route_back, to, r.snr_back_db)}` : '') + '</div>');
+  }
+  $('mRoutes').innerHTML = out.slice(0, 50).join('') || '<span class="muted">No traceroutes heard yet.</span>';
+}
 function list() {
   queued = 0;
+  devices();
+  routes();
   const shown = [...P.all.values()].filter(passes).sort((a, b) => b.t - a.t), sel = P.sel && key(P.sel);
   $('pkBody').innerHTML = shown.slice(0, SHOW).map(p => `<tr data-k="${key(p)}" class="${key(p) === sel ? 'sel' : ''}"><td>${time(p.t)}</td><td>${(p.freq_hz / 1e6).toFixed(3)}${p.iq_inverted ? ' <span title="inverted IQ: from a gateway">↓</span>' : ''}</td>` +
     `<td><span class="${hops(p) ? 'm-fh' : 'm-lo'}">${modOf(p)}</span></td><td>${NET[netOf(p)] || '<span class="dim">—</span>'}${status(p)}</td><td>${fx(p.snr_db)} dB</td><td>${fx(p.rssi_dbfs)}</td><td>${fx(p.airtime_ms, 0)} ms</td>` +

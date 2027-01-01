@@ -1,7 +1,7 @@
 # Spec: RDS in the FM app + new LoRa app
 
 Read first: `docs/websdr-spec.md` (platform, device API, FM protocol). Same rules: Python >=3.10, numpy/scipy/aiohttp only,
-code/comments/log strings in English, UI text in English, dark theme consistent with the FM UI. Venv: `~/Proyectos/web-sdr/.venv/bin/python`.
+code/comments/log strings in English, UI text in English, dark theme consistent with the FM UI. Venv: `~/Proyectos/Lizard-SDR/.venv/bin/python`.
 Run tests with `.venv/bin/python -m pytest -q tests/<file>`. Do not run git commands that modify the repo. Do not kill processes you did not start.
 Already done by the lead: `SyntheticDevice.extra_signals` / `extra_mpx` hooks (device.py), `SdrApp.demo_install(device)` (base.py),
 `websdr/cli.py` registers `LoraApp` from `websdr.apps.lora.app` (id `lora`) and calls `app.demo_install(dev)` for every app in demo mode.

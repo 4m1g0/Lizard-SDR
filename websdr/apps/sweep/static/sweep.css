@@ -110,3 +110,43 @@ td.what{font-size:12px;white-space:nowrap}
 td.what .alt{opacity:.65}
 .optmenu{position:fixed;z-index:50;background:var(--panel,#151b24);border:1px solid var(--line,#2a3442);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 8px 24px #0008}
 .optmenu .btn{justify-content:flex-start;text-align:left}
+
+/* phones and touch screens */
+@media (pointer:coarse){
+  .analyzer{touch-action:pan-y}
+  .btn,select,input:not([type=checkbox]):not([type=radio]):not([type=range]),summary{min-height:40px}
+  input[type=range]{min-height:32px}
+  input[type=checkbox]{width:20px;height:20px}
+  .tl{min-height:40px}
+  th,td{padding-top:11px;padding-bottom:11px}
+}
+@media (max-width:760px),(max-height:500px) and (pointer:coarse){
+  input,select{font-size:16px!important}
+  .page{padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom))}
+  .card{padding:8px}
+  .card h3{flex-wrap:wrap}
+  .card h3>span,.speedbar{flex-wrap:wrap}
+  .progress{min-width:80px}
+  /* the controls over the pictures go above and below them, so that the plot stays visible */
+  .analyzer{height:auto;flex:none;touch-action:pan-y}
+  .specwrap{flex:none;display:flex;flex-direction:column;min-height:0}
+  #spec{position:relative;order:1;height:220px}
+  .wfwrap{flex:none;display:flex;flex-direction:column;min-height:0}
+  #wf{position:relative;height:240px}
+  .analyzer .tools{position:static;order:0;flex-wrap:wrap;gap:4px 12px;border-width:0 0 1px;border-radius:0}
+  .hover{top:auto;bottom:6px}
+  .tablewrap{max-height:55dvh}
+  #calTable{display:block;overflow-x:auto}
+  #calTable.hidden{display:none}
+}
+/* the spectrum in the first screen: two controls for each row, and the card of the receivers below the pictures */
+@media (max-width:640px){
+  .tool{gap:6px;padding:6px 8px}
+  .tool>.group{flex:1 1 calc(50% - 6px);min-width:0;padding:4px 8px}
+  .tool>.group:nth-of-type(2),.tool>.group:nth-of-type(4){flex-basis:100%}
+  .tool>*{order:3} .tool>.group:nth-of-type(1),.tool>.group:nth-of-type(3){order:1} .tool>.group:nth-of-type(2){order:2}
+  .tool>.group select{width:100%}
+  .tool .gainrow{display:flex;min-width:0} .tool .gainrow input[type=range]{flex:1;min-width:0;width:40px}
+  .mainc{display:flex;flex-direction:column} .mainc>*{order:2} .mainc>.speedbar{order:0} .mainc>.analyzer{order:1}
+  #speedInfo{display:block;max-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
+}

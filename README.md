@@ -27,7 +27,7 @@ for a frame that matches what it expects, and gets the payload, CRC, SNR and fre
 (the **🤖** button gives the exact command):
 
 ```bash
-claude mcp add --scope user websdr -- /path/to/web-sdr/.venv/bin/websdr mcp
+claude mcp add --scope user websdr -- /path/to/Lizard-SDR/.venv/bin/websdr mcp
 ```
 
 Tools for LoRa / LoRaWAN / Meshtastic, 433 sensors and unknown OOK / FSK, the spectrum, APRS, AIS, ADS-B, DMR and radiosondes. It cannot transmit, and it does not take a
@@ -67,6 +67,7 @@ Scans channel lists (PMR446 by default; quick-scan chips for LPD433, CB, marine 
 ## Several receivers at once
 With several dongles, `websdr` manages a *pool*: each app requests a receiver and the platform allocates them (`--devices 0,1` to choose, `--demo-devices 3` to test without hardware).
 - Several apps can run at the same time, each on its own dongle, and be seen together in a **split view** (2 or 4 panes) with mute, solo and left / right ear for each one; the ⋮ menu on each tab chooses the receiver or opens a second copy.
+- On a phone the bar shows the current application and an **All** button with every one of them, one at a time on screen; everything done with the wheel on the desktop can be done by touch (on the FM spectrum a sideways drag tunes and a vertical swipe scrolls the page).
 - The receivers panel gives each radio a name, its ppm correction and the range of its antenna, which the automatic choice takes into account. A ⚡ switch turns on the **bias tee** of an RTL-SDR, to power an LNA through the cable. An app can be **protected** so that no other takes its receiver. Everything is remembered by serial number. Details and API: `docs/receivers.md`.
 - **Several apps on one receiver**: when one tuning covers them all they share it (for example APRS while you listen to the 2 m band) instead of taking it from each other. `--no-share` turns it off.
 - **A wider band**: FM joins 2, 3 or 4 free receivers into 4, 6 or 8 MHz of spectrum.

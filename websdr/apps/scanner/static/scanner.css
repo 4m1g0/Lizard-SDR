@@ -107,6 +107,7 @@ button.pill{cursor:pointer}button.pill:hover{border-color:var(--accent)}
 .tx .act .star[aria-pressed=true]{color:var(--warn);border-color:var(--warn)}
 .tx:hover .act,.tx.open .act,.tx:focus-within .act{opacity:1}
 .tx .act .btn{padding:2px 8px}
+.tx .act a.btn{display:inline-flex;align-items:center;justify-content:center}
 .tx audio{grid-column:1 / -1;width:100%;height:34px;margin-top:6px}
 .tx.new{animation:flash 1.6s}
 @keyframes flash{from{background:#4cc2ff22}to{background:transparent}}
@@ -151,4 +152,13 @@ fieldset > .btn{align-self:flex-start}
   .tx{grid-template-columns:64px 1fr auto;gap:2px 10px}
   .tx .fq{grid-column:2}.tx .txt{grid-column:1 / -1}.tx .act{grid-column:3;grid-row:1;opacity:1}
   .bigfreq{font-size:32px}
+}
+/* phone: the buttons of a transmission on a line of their own (five of them do not fit beside the text) */
+@media (max-width:760px){
+  .tx{grid-template-columns:64px 1fr}
+  .tx .act{grid-column:1 / -1;grid-row:auto;justify-content:flex-end;flex-wrap:wrap}
+}
+@media (pointer:coarse){
+  .chip button{min-width:40px}
+  .btn.toggle{min-height:40px}
 }

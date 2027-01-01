@@ -165,7 +165,7 @@
       <li><b>Multiple receivers.</b> With more than one free dongle the sweep is split into contiguous chunks (each receiver has its own thread and reader) and the time drops by almost 1/N. If another application asks for a receiver, the analyzer hands it over immediately and carries on with the rest; when one is free again it takes it back at the end of the sweep. Dongles do not have the same gain: a common segment is measured and each one's level is corrected (it can be set by hand); the ppm difference is only reported. Receivers share serial number and USB order, and may change index when reconnected.</li>
       <li><b>Continuous mode.</b> If the range fits the sum of the receivers (2 × ~1.8 MHz ≈ 3.6 MHz) nothing is swept: each receiver tunes once to a contiguous chunk and the spectrum refreshes ≥15 times per second without gaps, so short bursts are not missed. Activity and the heat map count per line. At the centre of each chunk there is an interpolated DC spike (a signal exactly there is hidden).</li>
       <li><b>Side listening.</b> With an extra free receiver, «Listen here» (or following the strongest new signal) tunes it and demodulates the audio while the sweep continues at full speed; if the receiver is needed elsewhere, listening stops by itself. With a single receiver there is no simultaneous listening.</li>
-      <li><b>Mouse.</b> Wheel = zoom, drag = pan, click = select frequency, double click = full view.</li>
+      <li><b>Mouse and touch.</b> Wheel or pinch = zoom, drag = pan, click or tap = select frequency, double click or «Full view» = full view.</li>
     </ul>
   </details>
 </main>

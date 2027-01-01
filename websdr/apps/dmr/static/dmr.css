@@ -90,3 +90,26 @@ a{color:var(--accent)}
 }
 @media (max-width:1050px){.grid{display:flex;flex-direction:column}.left{flex:none}}
 @media (max-width:560px){.slots{grid-template-columns:1fr}}
+/* phone, upright: channel / signal and quality / voice and options, a row each */
+@media (max-width:560px){
+  header.tool{gap:5px;padding:6px 8px;align-items:stretch}
+  header.tool .group{padding:3px 6px;gap:2px}
+  header.tool>.group:first-child{flex:1 0 100%;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px}
+  header.tool>.group.meter,header.tool>.group.quality{flex:1 1 0;min-width:0}
+  header.tool>.group:nth-child(4){flex:1 1 0;min-width:0;justify-content:center}
+  header.tool>.group:nth-child(4) .lbl{display:none}
+  header.tool>.group:nth-child(4) .row{flex-wrap:nowrap;gap:6px}
+  header.tool>.group:nth-child(4) input[type=range]{flex:1;min-width:40px;width:40px}
+  header.tool>details.moreopts{flex:0 0 auto}
+  header.tool>details.moreopts>summary{max-width:84px;line-height:1.2;font-size:12px;padding:4px 8px}
+  header.tool>details.moreopts[open]{flex-basis:100%}
+  header.tool>details.moreopts[open]>summary{max-width:none}
+  header.tool>.conn{flex:1 0 100%;justify-content:flex-end;margin:0;font-size:11px;order:10}
+  .q{min-width:0;flex:1}
+}
+@media (max-width:560px){
+  header.tool>.group.meter,header.tool>.group.quality{flex:1 1 calc(50% - 3px)}
+  header.tool>.group:nth-child(4){flex:1 1 calc(100% - 96px)}
+  .calls .bar{flex-wrap:wrap}
+}
+@media (max-width:560px){body header.tool{gap:5px;padding:5px 8px}}      /* ui.css comes later and would win */

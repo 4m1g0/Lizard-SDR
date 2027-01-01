@@ -310,9 +310,10 @@ function wirePreview() {
   const c = $('pwr');
   let drag = false;
   const t = e => { const r = c.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * S.pv.duration_s; };
-  c.onmousedown = e => { if (!S.pv) return; drag = true; S.selA = S.selB = t(e); drawPreview(); };
-  window.addEventListener('mousemove', e => { if (drag) { S.selB = t(e); setSel(); drawPreview(); } });
-  window.addEventListener('mouseup', () => { drag = false; setSel(); });
+  c.onpointerdown = e => { if (!S.pv) return; c.setPointerCapture(e.pointerId); drag = true; S.selA = S.selB = t(e); drawPreview(); };
+  window.addEventListener('pointermove', e => { if (drag) { S.selB = t(e); setSel(); drawPreview(); } });
+  window.addEventListener('pointerup', () => { drag = false; setSel(); });
+  window.addEventListener('pointercancel', () => { drag = false; setSel(); });
   for (const id of ['selA', 'selB']) $(id).onchange = () => {
     const a = num('selA') / 1e3, b = num('selB') / 1e3;
     if (S.pv && Number.isFinite(a) && Number.isFinite(b)) { S.selA = a; S.selB = b; drawPreview(); }
