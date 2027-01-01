@@ -107,8 +107,9 @@ mc.onpointermove = e => {
   tip.textContent = `${fx(t, 0)} ms · ${mhz(f)} MHz` + (o ? ` · ${o.kind === 'header' ? 'header' : 'data ' + (o.index + 1)} at ${mhz(o.freq_hz)}` : '');
   tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 12, r.width - 260)) + 'px'; tip.style.top = Math.max(2, e.clientY - r.top - 26) + 'px';
 };
+mc.onpointerdown = mc.onpointermove;
 mc.onclick = e => { if (F.det) { const {i} = at(e); if (i >= 0) pick(i); } };
-mc.onpointerleave = () => { $('fhTip').classList.add('hidden'); hot(-1); };
+mc.onpointerleave = e => { if (e.pointerType !== 'touch') { $('fhTip').classList.add('hidden'); hot(-1); } };
 function hot(i) { if (i === F.hot) return; F.hot = i; [...$('fhHops').children].forEach((tr, k) => tr.classList.toggle('hot', k === i)); draw(); }
 $('fhHops').onpointerover = e => { const tr = e.target.closest('tr'); if (tr) hot(+tr.dataset.i); };
 $('fhHops').onpointerleave = () => hot(-1);
@@ -190,6 +191,7 @@ bc.onpointermove = e => {
   tip.textContent = `bit ${i + 1}: ${rx[i]}` + (tx && tx[i] !== rx[i] ? `, wrong: it was ${tx[i]}` : '') + ` · ${fx(i * 2.048, 0)} ms` + (i < 2 ? ' · guard' : ` · reliability ${fx(w.soft[i - 2])}`);
   tip.style.left = Math.max(0, Math.min(e.clientX - r.left + 12, r.width - 230)) + 'px'; tip.style.top = '38px';
 };
-bc.onpointerleave = () => $('fhBitTip').classList.add('hidden');
+bc.onpointerdown = bc.onpointermove;
+bc.onpointerleave = e => { if (e.pointerType !== 'touch') $('fhBitTip').classList.add('hidden'); };
 window.addEventListener('resize', () => { if (F.det && F.shown && !F.live) { draw(); bits(); } });
 })();

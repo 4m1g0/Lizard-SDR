@@ -38,6 +38,9 @@ function showTab(t) {
   if (t === 'test') loadAnts().catch(() => {}).then(showTests); else if (typeof M !== 'undefined' && M.test && !M.busy) leaveTest();      // the receiver is not kept for a tab nobody sees
   if (t === 'station') runStation();
 }
+// On touch screens the reading stays after the tap, until something else is touched or the page moves.
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('svg')) tipOff(); });
+document.addEventListener('scroll', () => tipOff(), { passive: true, capture: true });
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); });
 
 /* ---------------------------------------------------------------- designer */
@@ -163,7 +166,7 @@ function tipAt(e, text) {
   const t = $('tip');
   t.textContent = text; t.classList.remove('hidden');
   const w = t.offsetWidth, h = t.offsetHeight;
-  t.style.left = Math.min(innerWidth - w - 6, e.clientX + 14) + 'px'; t.style.top = Math.max(4, e.clientY - h - 12) + 'px';
+  t.style.left = Math.max(4, Math.min(innerWidth - w - 6, e.clientX + 14)) + 'px'; t.style.top = Math.max(4, e.clientY - h - 12) + 'px';
 }
 const tipOff = () => $('tip').classList.add('hidden');
 
@@ -189,14 +192,14 @@ function lineChart(box, o) {
   }
   box.innerHTML = h + '<g class="hv"></g></svg>';
   const svg = box.firstChild, hv = svg.querySelector('.hv');
-  svg.onpointermove = (e) => {
+  svg.onpointerdown = svg.onpointermove = (e) => {
     const q = svg.getBoundingClientRect(), px = (e.clientX - q.left) / q.width * W, f = Math.max(x0, Math.min(x1, x0 + (px - l) / (W - l - r) * (x1 - x0)));
     const k = Math.min(o.x.length - 2, Math.max(0, Math.floor((f - x0) / (x1 - x0) * (o.x.length - 1)))), u = (f - o.x[k]) / (o.x[k + 1] - o.x[k]);
     const vals = o.series.map((s) => s.y[k] * (1 - u) + s.y[k + 1] * u);
     hv.innerHTML = `<line class="cur" x1="${X(f)}" x2="${X(f)}" y1="${t}" y2="${H - b}"/>` + o.series.map((s, i) => `<circle class="dot" r="4.5" style="fill:var(${s.col})" cx="${X(f)}" cy="${Y(vals[i])}"/>`).join('');
     tipAt(e, [`${+f.toPrecision(6)} MHz`, ...o.series.map((s, i) => `${s.name}: ${o.fmt(vals[i])}`)].join('\n'));
   };
-  svg.onpointerleave = () => { hv.innerHTML = ''; tipOff(); };
+  svg.onpointerleave = (e) => { if (e.pointerType === 'mouse') { hv.innerHTML = ''; tipOff(); } };
 }
 
 function polar(box, series, step, elev, gain) {
@@ -214,7 +217,7 @@ function polar(box, series, step, elev, gain) {
   box.innerHTML = h + '<g class="hv"></g></svg>';
   box.firstChild.style.maxWidth = '420px';
   const svg = box.firstChild, hv = svg.querySelector('.hv');
-  svg.onpointermove = (e) => {
+  svg.onpointerdown = svg.onpointermove = (e) => {
     const q = svg.getBoundingClientRect(), x = (e.clientX - q.left) / q.width * W - cx, y = cy - (e.clientY - q.top) / q.height * H;
     if (Math.hypot(x, y) > RR + 24) { hv.innerHTML = ''; return tipOff(); }
     const deg = ((elev ? Math.atan2(y, x) : Math.atan2(x, y)) * 180 / Math.PI + 360) % 360, i = Math.round(deg / step) % series[0].y.length, a = i * step, [ex, ey] = at(a, RR);
@@ -222,7 +225,7 @@ function polar(box, series, step, elev, gain) {
     const nm = elev ? (a <= 90 ? `${a}° elevation` : a < 180 ? `${180 - a}° elevation, behind` : a <= 270 ? `${180 - a}° elevation, behind` : `${a - 360}° elevation`) : `${a}° azimuth`;
     tipAt(e, [nm.replace('-', '−'), ...series.map((s) => `${s.name}: ${s.y[i] <= -40 ? 'below −40' : s.y[i].toFixed(1).replace('-', '−')} dBi`)].join('\n'));
   };
-  svg.onpointerleave = () => { hv.innerHTML = ''; tipOff(); };
+  svg.onpointerleave = (e) => { if (e.pointerType === 'mouse') { hv.innerHTML = ''; tipOff(); } };
 }
 
 function drawAntenna(box, d) {

@@ -68,6 +68,15 @@ const HOME = [
   ['Tools', { sweep: 'Find out which frequencies are busy.', antennas: 'Design an antenna for what you want to hear, and measure yours.',
     tx: 'Send test signals with a HackRF (read the legal notices first).' }],
 ];
+const NEED = {                                                                 // which antenna each one wants (same texts as the Android app)
+  fm: 'Antenna: any telescopic one, arms of about 70 cm. Stations are at 88–108 MHz', sweep: 'Antenna: the one that suits the range you look at',
+  tetra: 'Antenna: about 18 cm (380–430 MHz)',
+  scanner: 'Antenna: arms of about 16 cm for walkies (446 MHz)', dmr: 'Antenna: about 16 cm (446 MHz)',
+  adsb: 'Antenna: about 7 cm, by a window or outside (1090 MHz)', ais: 'Antenna: about 44 cm, with sight of the sea or a river (162 MHz)',
+  aprs: 'Antenna: about 49 cm, vertical (144.8 MHz)', sonde: 'Antenna: about 18 cm, outside (400–406 MHz)',
+  sat: 'Antenna: arms of 52 cm in a V, under the open sky (137 MHz)', ism: 'Antenna: about 16 cm (433.92 MHz)',
+  lora: 'Antenna: about 8 cm (868 MHz in Europe)', antennas: 'To design there is no need of a receiver; to measure, the antenna to test',
+};
 function setHome(on) {
   S.home = on;
   $('home').classList.toggle('hidden', !on);
@@ -87,7 +96,7 @@ function renderHome() {
   const none = noReceiver();
   $('nohw').classList.toggle('hidden', !none || !!S.home);
   if (!S.home) return;
-  const line = (a, text) => `<li><button data-app="${esc(a.id)}"><span class="ico">${esc(a.icon || '📻')}</span><b>${esc(a.title)}</b><span>${esc(text || a.description)}</span></button></li>`;
+  const line = (a, text) => `<li><button data-app="${esc(a.id)}"><span class="ico">${esc(a.icon || '📻')}</span><b>${esc(a.title)}</b><span>${esc(text || a.description)}${NEED[a.id] ? `<small>${esc(NEED[a.id])}</small>` : ''}</span></button></li>`;
   const known = HOME.flatMap(([, apps]) => Object.keys(apps));
   const groups = HOME.map(([title, apps]) => [title, Object.entries(apps).map(([id, text]) => [appById(id), text]).filter(([a]) => a)]);
   const rest = S.apps.filter((a) => a.base === a.id && !known.includes(a.id)).map((a) => [a]);
@@ -253,7 +262,7 @@ function select(id, q) {
   layoutFrames(q ? { id, q } : null);
   render();
   const b = $('apps').querySelector(`[data-id="${CSS.escape(id)}"]`);
-  if (b) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  if (b && b.offsetParent) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function focusPane(i) {
@@ -717,7 +726,7 @@ document.addEventListener('click', (e) => {
   if (e.target.isConnected && !e.target.closest('#mcppanel') && !e.target.closest('#mcp')) closeMcp();
 });
 
-const narrow = matchMedia('(max-width:760px)');                                // a phone shows one application at a time
+const narrow = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)');                                // a phone shows one application at a time
 const onNarrow = () => { if (narrow.matches && S.layout !== 1) setLayout(1); };
 narrow.addEventListener('change', onNarrow);
 onNarrow();

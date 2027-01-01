@@ -210,11 +210,25 @@ cv.addEventListener('wheel', e => {
   if (!K.m) return; e.preventDefault();
   const r = cv.getBoundingClientRect(); zoom(e.deltaY < 0 ? 0.8 : 1.25, sOf(e.clientX - r.left, plot()));
 }, {passive: false});
-cv.addEventListener('mousedown', e => { K.drag = {x: e.clientX, v: K.view.slice()}; });
-window.addEventListener('mouseup', () => { K.drag = null; });
-cv.addEventListener('mouseleave', () => { K.mouse = null; tip.classList.add('hidden'); redraw(); });
-cv.addEventListener('mousemove', e => {
+const ptrs = new Map();                                   // two fingers zoom in time, one pans
+cv.addEventListener('pointerdown', e => {
+  ptrs.set(e.pointerId, e.clientX); cv.setPointerCapture(e.pointerId);
+  K.drag = ptrs.size === 1 ? {x: e.clientX, v: K.view.slice()} : null;
+  if (e.pointerType === 'touch') { const r = cv.getBoundingClientRect(); K.mouse = {x: e.clientX - r.left, y: e.clientY - r.top}; showTip(K.mouse.x, K.mouse.y, e); redraw(); }
+});
+const release = e => { ptrs.delete(e.pointerId); K.drag = null; };
+cv.addEventListener('pointerup', release);
+cv.addEventListener('pointercancel', release);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; K.mouse = null; tip.classList.add('hidden'); redraw(); });
+cv.addEventListener('pointermove', e => {
   const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (ptrs.size === 2 && ptrs.has(e.pointerId)) {
+    const [a, b] = [...ptrs.values()]; ptrs.set(e.pointerId, e.clientX);
+    const [c, d] = [...ptrs.values()], before = Math.abs(a - b), after = Math.abs(c - d);
+    if (K.m && before > 10 && after > 10) zoom(before / after, sOf((c + d) / 2 - r.left, plot()));
+    return;
+  }
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e.clientX);
   K.mouse = {x, y};
   if (K.drag && K.m) {
     const P = plot(), span = K.drag.v[1] - K.drag.v[0], d = -(e.clientX - K.drag.x) / P.w * span;

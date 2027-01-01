@@ -12,14 +12,14 @@ It works on the same applications you see in the browser. Open the LoRa tab and 
 2. Press **🤖** in the top bar, copy the command and run it once:
 
 ```bash
-claude mcp add --scope user websdr -- /path/to/web-sdr/.venv/bin/websdr mcp
+claude mcp add --scope user websdr -- /path/to/Lizard-SDR/.venv/bin/websdr mcp
 ```
 
 Without the `claude` command (for example when you only have the VS Code extension), put this in the `.mcp.json` of the project where you
 want to use it:
 
 ```json
-{"mcpServers": {"websdr": {"command": "/path/to/web-sdr/.venv/bin/websdr", "args": ["mcp"]}}}
+{"mcpServers": {"websdr": {"command": "/path/to/Lizard-SDR/.venv/bin/websdr", "args": ["mcp"]}}}
 ```
 
 `websdr mcp` speaks MCP over stdin/stdout and passes each call to the Lizard SDR that is running. The assistant may be started first: the

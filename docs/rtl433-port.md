@@ -16,7 +16,7 @@
 
 ## Original porting brief (phase 1: framework + pilots)
 
-web-sdr is GPL-3.0-or-later; rtl_433 (https://github.com/merbanan/rtl_433) is GPL-2.0-or-later, so its code may be read and ported
+Lizard SDR is GPL-3.0-or-later; rtl_433 (https://github.com/merbanan/rtl_433) is GPL-2.0-or-later, so its code may be read and ported
 (with attribution). Goal: the 433 MHz sensors app decodes everything rtl_433 decodes (≈280 device files, ≈400 `DECL` entries), standalone
 in Python (numpy/scipy only), no external binary.
 

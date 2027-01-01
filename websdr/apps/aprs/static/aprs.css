@@ -113,3 +113,39 @@ tr.st{cursor:pointer} tr.st:hover{background:#ffffff0d} tr.st.sel{background:#4c
 .specwrap canvas{position:absolute;inset:0;width:100%;height:100%}
 .tone{position:absolute;left:0;padding-left:16px;font:10px/1 ui-monospace,monospace;color:#fff;text-shadow:0 0 3px #000;pointer-events:none;transform:translateY(50%)}
 .tone::before{content:"";position:absolute;left:0;top:50%;width:12px;border-top:1px solid #fff}
+
+/* Phones and touch screens: finger-sized controls, 16px fields (no iOS zoom on focus). */
+@media (pointer:coarse){
+  .btn,select,input[type=text],input[type=number],input:not([type]){min-height:40px}
+  .btn{display:inline-flex;align-items:center;justify-content:center}
+  .btn.small,header.tool .btn.small{min-height:40px;min-width:40px;font-size:13px}
+  input[type=checkbox],input[type=radio]{width:20px;height:20px}
+  input[type=range]{min-height:36px}
+  label.tl,label.chk,label.inl{min-height:40px}
+  details>summary{min-height:40px}
+  .wsdr-map .wm-zoom button{width:40px;height:40px}
+  button.i{min-width:36px;min-height:36px;margin:-10px -8px;vertical-align:middle}
+}
+@media (pointer:coarse),(max-width:760px){
+  input[type=text],input[type=number],input:not([type]),select,textarea{font-size:16px!important}
+}
+.tablewrap{min-width:0}
+@media (pointer:coarse){.chip{padding:6px 12px;font-size:12px}td{padding-top:10px;padding-bottom:10px}th{padding-top:12px;padding-bottom:12px}.tabs button{min-height:44px}.log .ln,.bub .btn{padding-top:6px;padding-bottom:6px}}
+@media (max-width:760px){
+  .chips{flex:none;width:100%}
+  .logbox{height:380px}
+  .maptools{right:56px;flex-wrap:wrap;gap:0 10px}
+  .side{height:auto;min-height:280px;max-height:80dvh}
+}
+@media (pointer:coarse) and (max-height:520px){.mapwrap{height:calc(100dvh - 60px);min-height:220px}}
+/* Phones: one row with the main choice and one with "Options", which unfolds the rest of the toolbar, so the map shows without scrolling. */
+.optbtn{display:none}
+@media (max-width:760px),(pointer:coarse) and (max-height:520px){
+  header.tool{gap:6px;padding:6px 8px;align-items:center}
+  header.tool .optbtn{display:inline-flex;align-items:center}
+  header.tool:not(.optopen)>:not(.optmain):not(.conn):not(.optbtn){display:none}
+  header.tool:not(.optopen)>.optmain{flex:1 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-start;padding:2px 6px;min-width:0}
+  header.tool:not(.optopen)>.optmain>.lbl{display:none}
+  header.tool .conn{align-self:center}
+}
+@media (max-width:760px){header.tool:not(.optopen)>.optmain>.row{flex-wrap:nowrap;width:100%;min-width:0}header.tool:not(.optopen)>.optmain select{flex:1;min-width:0}}

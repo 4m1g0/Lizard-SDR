@@ -19,6 +19,7 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const rad = d => d * Math.PI / 180;
   const EARTH_KM = 6371.0088;
+  const TOUCH = !!(global.matchMedia && global.matchMedia('(pointer: coarse)').matches);
 
   function lonToX(lon, z) { return (lon + 180) / 360 * TILE * Math.pow(2, z); }
   function latToY(lat, z) {
@@ -154,8 +155,11 @@
         if (e.button > 0) return;
         el.setPointerCapture(e.pointerId);
         ptrs.set(e.pointerId, {x: e.offsetX, y: e.offsetY});
-        moved = 0;
-        if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = {d: Math.hypot(a.x - b.x, a.y - b.y), z: this.zoom}; }
+        if (ptrs.size === 2) {
+          const [a, b] = [...ptrs.values()];
+          pinch0 = {d: Math.hypot(a.x - b.x, a.y - b.y), z: this.zoom, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+          moved = 99;                                   // two fingers are never a tap
+        } else moved = 0;
       });
       el.addEventListener('pointermove', e => {
         const p = ptrs.get(e.pointerId);
@@ -165,12 +169,13 @@
         moved += Math.abs(dx) + Math.abs(dy);
         if (ptrs.size === 2 && pinch0) {
           const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
-          if (pinch0.d > 0) this._zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch0.z + Math.log2(d / pinch0.d));
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          this._panBy(mx - pinch0.x, my - pinch0.y);      // the two fingers drag the map too
+          pinch0.x = mx; pinch0.y = my;
+          if (pinch0.d > 0) this._zoomAt(mx, my, pinch0.z + Math.log2(d / pinch0.d));
         } else if (ptrs.size === 1 && moved > 3) {
           el.classList.add('dragging');
-          const cx = lonToX(this.lon, this.zoom) - dx, cy = latToY(this.lat, this.zoom) - dy;
-          this.lon = xToLon(cx, this.zoom); this.lat = clamp(yToLat(cy, this.zoom), -MAXLAT, MAXLAT);
-          this._viewChanged();
+          this._panBy(dx, dy);
         }
       });
       const up = e => {
@@ -186,11 +191,16 @@
       }, {passive: false});
       el.addEventListener('dblclick', e => this._zoomAt(e.offsetX, e.offsetY, this.zoom + 1));
     }
+    _panBy(dx, dy) {
+      const cx = lonToX(this.lon, this.zoom) - dx, cy = latToY(this.lat, this.zoom) - dy;
+      this.lon = xToLon(cx, this.zoom); this.lat = clamp(yToLat(cy, this.zoom), -MAXLAT, MAXLAT);
+      this._viewChanged();
+    }
     _pick(x, y) {
       let best = null, bd = 1e9;
       for (const h of this._hit) {
         const d = Math.hypot(h.x - x, h.y - y);
-        if (d <= h.r && d < bd) { best = h.id; bd = d; }
+        if (d <= Math.max(h.r, TOUCH ? 22 : 0) && d < bd) { best = h.id; bd = d; }
       }
       return best;
     }
@@ -205,7 +215,7 @@
       this._pickCb = cb; this._pickEnd = onEnd || null;
       this.el.classList.add('picking');
       if (!this._pickHint) { this._pickHint = document.createElement('div'); this._pickHint.className = 'wm-pickhint'; this.el.appendChild(this._pickHint); }
-      this._pickHint.textContent = 'Click the map to set the position · Esc to cancel'; this._pickHint.style.display = '';
+      this._pickHint.textContent = TOUCH ? 'Tap the map to set the position' : 'Click the map to set the position · Esc to cancel'; this._pickHint.style.display = '';
     }
     cancelPick() {
       if (!this._pickCb && !this.el.classList.contains('picking')) return;
@@ -472,10 +482,27 @@
     const idle = () => { button.classList.remove('active'); button.textContent = label; };
     button.addEventListener('click', () => {
       if (button.classList.contains('active')) { map.cancelPick(); return; }
-      button.classList.add('active'); button.textContent = 'Click the map…';
+      button.classList.add('active'); button.textContent = TOUCH ? 'Tap the map…' : 'Click the map…';
       map.pick(at => cb({lat: +at.lat.toFixed(5), lon: +(((at.lon + 180) % 360 + 360) % 360 - 180).toFixed(5)}), idle);
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') map.cancelPick(); });
   };
   global.WsdrMap = WsdrMap;
 })(window);
+
+// Phone layout of the pages with a map: the "Options" button unfolds the toolbar (see the narrow media query of each page).
+(function () {
+  'use strict';
+  const bar = document.querySelector('header.tool');
+  if (!bar) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'btn optbtn'; b.textContent = 'Options ▾'; b.setAttribute('aria-expanded', 'false');
+  const set = open => {
+    bar.classList.toggle('optopen', open); b.setAttribute('aria-expanded', open); b.textContent = open ? 'Options ▴' : 'Options ▾';
+    if (open) for (const d of bar.querySelectorAll('details.moreopts')) d.open = true;
+  };
+  b.addEventListener('click', () => set(!bar.classList.contains('optopen')));
+  bar.insertBefore(b, bar.querySelector('.conn'));
+  // "Pick on map" needs the map in sight: fold the toolbar away.
+  bar.addEventListener('click', e => { if (b.offsetParent && /pick$/i.test((e.target.closest('button') || {}).id || '')) set(false); });
+})();

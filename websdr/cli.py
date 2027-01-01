@@ -1,4 +1,4 @@
-"""`websdr` command line: serve the multi-app web SDR."""
+"""`websdr` command line: serve Lizard SDR, the multi-app web SDR."""
 from __future__ import annotations
 
 import argparse
@@ -21,7 +21,7 @@ def _rate(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="websdr", description="Multi-app web SDR for RTL-SDR, HackRF One/Pro and ADALM-Pluto (FM, TETRA, ...)")
+    p = argparse.ArgumentParser(prog="websdr", description="Lizard SDR: multi-app web SDR for RTL-SDR, HackRF One/Pro and ADALM-Pluto (FM, TETRA, DMR, ...)")
     sub = p.add_subparsers(dest="cmd")
     s = sub.add_parser("serve", help="start the web server (default)")
     for q in (p, s):

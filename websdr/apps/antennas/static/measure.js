@@ -277,14 +277,14 @@ function drawPolar(rs, abs) {
   const below = ser.some((s) => s.pts.some((p) => p.below));
   $('tLegend').innerHTML = ser.map((s) => `<span><i style="border-color:${s.col}"></i>${esc(s.r.name)}</span>`).join('') + (ser.some((s) => s.sim) ? '<span><i style="border-top-style:dashed"></i>simulated design</span>' : '') + (below ? '<span>○ below the noise: that level or less</span>' : '');
   const svg = $('tPolar').firstChild, hv = svg.querySelector('.hv');
-  svg.onpointermove = (e) => {
+  svg.onpointerdown = svg.onpointermove = (e) => {
     const q = svg.getBoundingClientRect(), x = (e.clientX - q.left) / q.width * W - cx, y = cy - (e.clientY - q.top) / q.height * H;
     if (Math.hypot(x, y) > RR + 25) { hv.innerHTML = ''; return tipOff(); }
     const k = Math.round(((Math.atan2(x, y) * 180 / Math.PI + 360) % 360) / 5) % 72, [ex, ey] = xy(k * 5, RR);
     hv.innerHTML = `<line class="cur" x1="${cx}" y1="${cy}" x2="${ex}" y2="${ey}"/>`;
     tipAt(e, [`${k * 5}° from the front`, ...ser.flatMap((s) => [`${s.r.name}: ${f1(s.y[k])} ${unit}`].concat(s.sim ? [`   simulated: ${s.sim[k] < -40 ? 'below −40' : f1(s.sim[k])} ${unit}`] : []))].join('\n'));
   };
-  svg.onpointerleave = () => { hv.innerHTML = ''; tipOff(); };
+  svg.onpointerleave = (e) => { if (e.pointerType === 'mouse') { hv.innerHTML = ''; tipOff(); } };
 }
 
 /* ---------------------------------------------------------------- events */

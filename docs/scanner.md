@@ -32,7 +32,7 @@ transcript, without touching anything. It also logs DMR calls.
   **Lock out** (never stop on this frequency again) and **Listen live** (hear the recording as it happens).
 * **Transmissions** (the feed next to it): time, label and band, frequency / mode / duration, and the text. Search words, filter by band,
   *speech only* hides recordings without recognisable speech, *autoplay* plays new ones. **Click a row (or press Enter) to play it** inline;
-  buttons on the row: play, lock out, transcribe again, delete. DMR calls appear here too (marked DMR).
+  buttons on the row: play, save the audio file (and share it, where the browser can), lock out, transcribe again, delete. DMR calls appear here too (marked DMR).
 * **Log tab**: the same rows with server-side search (words in the transcript, band, days, only with text), pagination, export CSV / JSON of
   the filtered rows, *Transcribe pending* and *Delete matching*.
 * **Settings tab** is only for what is yours: a compact table of **custom entries** (single frequency, or from / to / step; mode, bandwidth,

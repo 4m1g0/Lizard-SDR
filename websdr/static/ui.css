@@ -19,3 +19,15 @@ details.moreopts:not([open])>.morebox{display:none}
 th[title]{text-decoration:underline dotted #8b97a866;text-underline-offset:3px}
 header.tool .btn.primary{background:var(--accent);color:#04202e;border-color:var(--accent);font-weight:600}
 header.tool .btn.primary.on{background:#1d3b2e;color:var(--ok);border-color:var(--ok)}
+
+/* touch screens: targets of 40 px; 16 px in the fields, so that iOS does not zoom in on them */
+@media (pointer:coarse){
+  button:not(.i),.btn,select,input:not([type=checkbox]):not([type=radio]),details.moreopts>summary{min-height:40px}
+  .btn{min-width:40px}
+  a.btn{display:inline-flex;align-items:center;justify-content:center}
+  .i{padding:10px 12px;margin:-10px -12px -10px -10px}
+  input[type=checkbox],input[type=radio]{width:20px;height:20px}
+}
+@media (max-width:760px),(pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
+}

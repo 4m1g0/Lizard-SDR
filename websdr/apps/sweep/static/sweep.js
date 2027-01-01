@@ -473,6 +473,7 @@ function zoomTo(f0, f1) {
   mapKey = ''; wfDirty = true; dirty = true;
 }
 let drag = null;
+const ptrs = new Map();                                   // two fingers zoom, one pans
 const anl = $('analyzer');
 anl.addEventListener('wheel', e => {
   if (e.target.closest('.tools')) return;
@@ -484,11 +485,19 @@ anl.addEventListener('wheel', e => {
 anl.addEventListener('pointerdown', e => {
   if (e.target.closest('.tools')) return;
   anl.setPointerCapture(e.pointerId);
-  drag = {x: e.clientX, v0: S.view.f0, v1: S.view.f1, moved: false};
+  ptrs.set(e.pointerId, e.clientX);
+  drag = ptrs.size === 1 ? {x: e.clientX, v0: S.view.f0, v1: S.view.f1, moved: false} : null;
 });
 anl.addEventListener('pointermove', e => {
   const r = cv.spec.getBoundingClientRect(), x = e.clientX - r.left, f = fOf(x, r.width);
   const hv = $('hover');
+  if (ptrs.size === 2 && ptrs.has(e.pointerId)) {
+    const [a, b] = [...ptrs.values()]; ptrs.set(e.pointerId, e.clientX);
+    const [c, d] = [...ptrs.values()], before = Math.abs(a - b), after = Math.abs(c - d);
+    if (before > 10 && after > 10 && S.nbins) { const m = fOf((c + d) / 2 - r.left, r.width), k = before / after; zoomTo(m - (m - S.view.f0) * k, m + (S.view.f1 - m) * k); }
+    return;
+  }
+  if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, e.clientX);
   if (x >= 0 && x <= r.width && S.nbins) {
     const i = clamp(Math.round((f - S.start) / S.bin), 0, S.nbins - 1);
     hv.style.display = 'block'; hv.textContent = fmtMHz(f, 4) + ' MHz · ' + S.live[i].toFixed(1) + ' dB';
@@ -504,7 +513,9 @@ anl.addEventListener('pointermove', e => {
   }
 });
 anl.addEventListener('pointerleave', () => { $('hover').style.display = 'none'; });
+anl.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); drag = null; });
 anl.addEventListener('pointerup', e => {
+  ptrs.delete(e.pointerId);
   const d = drag; drag = null;
   if (!d || d.moved) return;
   const r = cv.spec.getBoundingClientRect(), f = fOf(e.clientX - r.left, r.width);

@@ -117,7 +117,7 @@
       <p>A LoRa chirp is a signal whose frequency rises (or falls) linearly across the whole bandwidth in one symbol time (2<sup>SF</sup>/BW). This is the spectrogram of the real IQ signal of the channel: the horizontal axis is time, the vertical one is frequency (relative to the channel centre) and the colour is power.</p>
       <p>First comes the <b>preamble</b> (identical up-chirps), then two <b>sync word</b> symbols, then the <b>SFD</b> (2.25 down-chirps that mark the start of the data) and finally the <b>header</b> and the <b>payload</b>. In the data, a symbol's value is how far the chirp's starting point is shifted from the start of the band: the chirp «wraps around» when it reaches the upper edge (hence the cut diagonals).</p>
       <p><b>Dechirp</b>: the signal is multiplied by the conjugate base chirp. Each diagonal becomes a constant tone whose frequency is the symbol value; this is what the receiver's FFT sees, and that is why a single peak is enough to recover the symbol. The thin white line is the ideal chirp rebuilt from the decoded symbols (plus the CFO): if it matches the measurement, the demodulation is correct.</p>
-      <p>Mouse wheel: zoom in time; drag: pan; hover to see time, frequency and symbol.</p>
+      <p>Mouse wheel or pinch: zoom in time; drag: pan; hover or tap to see time, frequency and symbol.</p>
     </details>
       <div class="symrow hidden" id="symRow">
         <div class="canvbox"><canvas id="symplot"></canvas><div class="cap">Value of each symbol</div></div>
@@ -177,7 +177,7 @@
 
   <section class="card dbg" id="toolCard">
     <h3>Keys, mesh and presets</h3>
-    <div class="tabs seg" id="dbgTabs"><button data-p="keys" class="on">Keys</button><button data-p="mesh">Meshtastic nodes</button><button data-p="rx">Receiver &amp; presets</button></div>
+    <div class="tabs seg" id="dbgTabs"><button data-p="keys" class="on">Keys</button><button data-p="mesh">Meshtastic nodes</button><button data-p="lw">LoRaWAN devices</button><button data-p="rx">Receiver &amp; presets</button></div>
 
     <div class="pane on" id="pane-keys">
       <div class="note">Keys are stored only in this browser (localStorage) and sent to this local server, which keeps them in memory (never written to disk or logged). SNwkSIntKey / 1.1 keys can be added through the API (<code>debug_keys</code>).</div>
@@ -191,6 +191,12 @@
       <div class="frow"><span class="muted">Nodes heard on decrypted traffic (Meshtastic channel 869.525 MHz LongFast in demo mode).</span><button class="btn small" id="mReset">Reset</button></div>
       <div class="tablewrap"><table><thead><tr><th>Node</th><th>Name</th><th>HW</th><th>Last heard</th><th>Hops</th><th>Pkts</th><th>/min</th><th>SNR</th><th>Position</th><th>Batt</th><th>Last port</th></tr></thead><tbody id="mBody"></tbody></table></div>
       <h4>Text messages</h4><div class="det" id="mText"></div>
+      <h4>Routes (traceroute)</h4><div class="det" id="mRoutes"></div>
+    </div>
+
+    <div class="pane" id="pane-lw">
+      <div class="note">Devices and joins in the packet list. Loss is estimated from the gaps in the uplink frame counter (FCnt).</div>
+      <div class="tablewrap"><table><thead><tr><th>DevAddr / DevEUI</th><th>Up</th><th>Down</th><th>Joins</th><th>SNR</th><th>Lost</th><th>FCnt</th><th>Last heard</th></tr></thead><tbody id="lwBody"></tbody></table></div>
     </div>
 
     <div class="pane" id="pane-rx">

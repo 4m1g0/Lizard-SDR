@@ -141,3 +141,22 @@ dialog::backdrop{background:#000a}
 .key{display:flex;align-items:center;gap:6px} .key i{width:12px;height:12px;border-radius:3px}
 a.btn{text-decoration:none}
 @media (max-width:520px){.guide{grid-template-columns:minmax(0,1fr)} .guide svg{max-width:180px;margin:0 auto;display:block}}
+
+/* Phones and touch screens: finger-sized controls, 16px fields (no iOS zoom on focus). */
+@media (pointer:coarse){
+  .btn,select,input[type=text],input[type=number],input:not([type]){min-height:40px}
+  .btn{display:inline-flex;align-items:center;justify-content:center}
+  .btn.small,header.tool .btn.small{min-height:40px;min-width:40px;font-size:13px}
+  input[type=checkbox],input[type=radio]{width:20px;height:20px}
+  input[type=range]{min-height:36px}
+  label.tl,label.chk,label.inl{min-height:40px}
+  details>summary{min-height:40px}
+  .wsdr-map .wm-zoom button{width:40px;height:40px}
+  button.i{min-width:36px;min-height:36px;margin:-10px -8px;vertical-align:middle}
+}
+@media (pointer:coarse),(max-width:760px){
+  input[type=text],input[type=number],input:not([type]),select,textarea{font-size:16px!important}
+}
+.chart svg,#tPolar svg{touch-action:pan-y}
+@media (max-width:520px){.tabs{padding:4px 4px 0;overflow-x:auto}.tabs button{flex:1 0 auto;white-space:nowrap;padding:8px 5px;font-size:13px}.side{padding:10px}.out{padding:10px}}
+@media (pointer:coarse){.tabs button,.chip{min-height:40px}.btn.small{min-width:40px}}
