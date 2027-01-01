@@ -136,3 +136,33 @@ a.btn{text-decoration:none;display:inline-block}
 .lookfor ul{margin:8px 0 0;padding-left:18px;color:var(--mute)}
 .lookfor li{margin-bottom:4px}
 .startgrid label{justify-content:space-between}
+
+/* ---- phones: the header scrolls away and the player is one compact bar, so that neither covers the page */
+#plMore{display:none}
+@media (max-width:900px),(max-height:500px){
+  .top{position:static;padding:10px 12px;gap:10px 12px}
+  .net{flex-wrap:nowrap;overflow-x:auto;min-width:0;padding-bottom:4px}
+  .net .grp{flex:none;max-width:none}.net .row{flex-wrap:nowrap}
+  main{padding:0 12px}
+  .btn,.btn.small,.tab{min-height:40px}a.btn{display:inline-flex;align-items:center}
+  .btn.big{padding:7px 12px}
+  .i{min-width:32px;min-height:32px;margin:-10px -6px}
+  h2 small{font-size:12px}
+  input[type=search],input[type=number],select{font-size:16px!important;min-height:40px}
+  .trfilters .grow{flex-basis:100%}.trfilters input{min-width:0;flex:1 1 180px}.trfilters select{flex:1 1 130px;min-width:0}
+  .switch{min-height:40px}.switch input,.auto input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+  .dl{padding:10px 0}
+  .startpanel{padding:16px 12px}.startcard{padding:16px}
+  .player{padding:6px 12px calc(6px + env(safe-area-inset-bottom));gap:6px 8px;max-height:70vh;overflow-y:auto}
+  .pl-info{min-width:0}.pl-title,.pl-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #plMore{display:block}#plMore[aria-expanded=true]{border-color:var(--accent)}
+  .pl-main{border:0;padding:0;flex:1 1 100%;order:1}.pl-main .lbl{display:none}
+  .pl-ctl{flex-wrap:nowrap;gap:6px}.pl-ctl .btn{flex:1 1 auto;padding:0 4px;font-size:13px;white-space:nowrap}
+  .pl-extra{display:none;order:2;flex:1 1 auto}.player.open .pl-extra{display:flex}
+  .vol{flex:1 1 200px;display:flex;align-items:center;gap:8px}.vol input{flex:1;height:40px}
+}
+@media (max-width:900px) and (min-width:620px),(max-height:500px) and (min-width:620px){
+  .pl-main{flex:0 1 auto;order:0}#plMore{order:1}
+  .pl-ctl .btn{padding:0 10px}
+}
+@media (max-width:620px){.conn{margin-left:0;width:100%}.conn .btn{margin-left:auto}.conn .btn+.btn{margin-left:0}}

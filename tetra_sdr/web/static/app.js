@@ -346,6 +346,7 @@ $('bLive').onclick = () => send({ type: 'live' });
 $('bStop').onclick = () => send({ type: 'stop' });
 $('bPause').onclick = () => send({ type: 'pause', paused: !(S.state && S.state.player && S.state.player.paused) });
 $('bHeard').onclick = () => send({ type: 'mark_heard', channel: null });
+$('plMore').onclick = () => $('plMore').setAttribute('aria-expanded', $('player').classList.toggle('open'));   // phones only
 $('vol').oninput = (e) => { if (S.gain) S.gain.gain.value = +e.target.value; };
 const sendAuto = () => send({ type: 'auto', enabled: $('autoOn').checked, silence: Math.max(1, +$('autoSec').value || 5) });
 $('autoOn').onchange = sendAuto;

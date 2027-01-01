@@ -116,21 +116,22 @@
     <div class="pl-title" id="plTitle">Not playing</div>
     <div class="pl-sub" id="plSub">Pick a channel and press “Listen”</div>
   </div>
-  <div class="grp"><span class="lbl">Playback</span><div class="pl-ctl">
+  <button class="btn" id="plMore" aria-expanded="false" aria-controls="plSound plHeard" title="Volume, auto-switch and unheard audio">⋯ More</button>
+  <div class="grp pl-main"><span class="lbl">Playback</span><div class="pl-ctl">
     <button class="btn" id="bBack30" title="Back 30 s">⏪ 30 s</button>
     <button class="btn" id="bBack10" title="Back 10 s">◀ 10 s</button>
     <button class="btn" id="bPause" title="Pause / resume">⏸ Pause</button>
     <button class="btn" id="bLive" title="Jump to live">⏭ Live</button>
     <button class="btn danger" id="bStop" title="Stop">⏹ Stop</button>
   </div></div>
-  <div class="grp"><span class="lbl">Sound</span><div class="pl-opt">
+  <div class="grp pl-extra" id="plSound"><span class="lbl">Sound</span><div class="pl-opt">
     <label class="vol">🔈 Volume <input type="range" id="vol" min="0" max="1" step="0.05" value="0.9"></label>
     <label class="auto" title="If the current channel goes silent, jump to another one with unheard audio">
       <input type="checkbox" id="autoOn"> Auto-switch after
       <input type="number" id="autoSec" min="1" max="120" value="5"> s of silence
     </label>
   </div></div>
-  <div class="grp"><span class="lbl">Unheard audio</span><div class="pl-opt">
+  <div class="grp pl-extra" id="plHeard"><span class="lbl">Unheard audio</span><div class="pl-opt">
     <button class="btn small" id="bHeard" title="Discard pending audio on all channels">✓ Mark all as heard</button>
   </div></div>
 </footer>
