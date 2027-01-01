@@ -330,6 +330,36 @@ def test_app_hardware_retune_is_broadcast_and_moves_vfo_out_of_span():
     run(go())
 
 
+def test_app_a_page_that_comes_back_gets_its_tuning_without_moving_others():
+    want = {"type": "restore", "freq_hz": 94.0e6, "mode": "nfm", "bandwidth_hz": 12500, "squelch_db": -60, "deemph_us": 75}
+
+    async def restore(ws, **change):
+        await ws.send_str(json.dumps({**want, **change}))
+        s, _, _, _ = await collect(ws, 4, lambda s, sp, au: any(x.get("restored") for x in s))
+        return [x for x in s if x.get("restored")][-1]["vfo"]
+
+    async def go():
+        async with Env() as e:
+            a = await e.client.ws_connect("/fm/ws")
+            await collect(a, 5, lambda s, sp, au: any(x["hardware"]["kind"] == "synthetic" for x in s))
+            assert await restore(a) == {k: v for k, v in want.items() if k != "type"}
+            assert e.fm.device.center_hz == 94.6e6
+            b = await e.client.ws_connect("/fm/ws")
+            v = await restore(b, freq_hz=100e6)                                   # outside of what the other one receives
+            assert v["mode"] == "nfm" and v["freq_hz"] != 100e6 and e.fm.device.center_hz == 94.6e6
+            assert (await restore(b, freq_hz=94.2e6))["freq_hz"] == 94.2e6        # inside: no need to move
+            assert (await restore(b, mode="nonsense"))["mode"] == "nfm"
+            await b.close()
+            await asyncio.sleep(0.2)
+            await e.fm.deactivate()                                               # taken by another application
+            assert (await restore(a, freq_hz=145.5e6))["freq_hz"] == 145.5e6 and e.fm.device is None
+            await a.send_str(json.dumps({"type": "resume"}))
+            await collect(a, 3, lambda s, sp, au: bool(sp))
+            assert abs(e.fm.device.center_hz - 145.5e6) < 1e6
+            await a.close()
+    run(go())
+
+
 def test_app_hardware_settings_mode_squelch_and_errors():
     async def go():
         async with Env() as e:
