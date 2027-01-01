@@ -234,8 +234,8 @@ function play(buf, dv) {
 }
 $('audioBtn').onclick = () => {
   if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); vol = actx.createGain(); vol.gain.value = +$('vol').value; vol.connect(actx.destination); }
-  actx.resume();
   S.listening = !S.listening; nextT = 0;
+  if (S.listening) actx.resume(); else actx.suspend();
   $('audioBtn').classList.toggle('on', S.listening); $('audioBtn').textContent = S.listening ? '🔊 Listening' : '🔈 Listen';
   send({type: 'audio', enabled: S.listening});
 };
