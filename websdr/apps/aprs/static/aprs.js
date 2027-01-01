@@ -489,7 +489,7 @@ function init() {
   $('gain').onchange = () => send({type: 'hardware', gain: +$('gain').value});
   $('audioBtn').onclick = () => {
     S.audio = !S.audio;
-    if (S.audio) { ensureAudio(); nextT = 0; }
+    if (S.audio) { ensureAudio(); nextT = 0; } else if (actx) actx.suspend();
     $('audioBtn').classList.toggle('on', S.audio); $('audioBtn').textContent = S.audio ? '🔊 Listening' : '🔈 Listen';
     send({type: 'audio', enabled: S.audio});
   };

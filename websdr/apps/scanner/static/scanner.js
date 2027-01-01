@@ -31,7 +31,7 @@ function connect() {
   u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const ws = S.ws = new WebSocket(u);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => $('dot').classList.add('on');
+  ws.onopen = () => { $('dot').classList.add('on'); S.nextT = 0; if ($('monitor').checked) send({type: 'monitor', on: true}); };
   ws.onclose = () => { $('dot').classList.remove('on'); setTimeout(connect, 2000); };
   ws.onmessage = (e) => {
     if (typeof e.data !== 'string') {
@@ -248,7 +248,7 @@ function onAudio(dv, buf) {
   const src = a.createBufferSource(); src.buffer = ab; src.connect(a.destination);
   const t = Math.max(a.currentTime + 0.08, S.nextT); src.start(t); S.nextT = t + ab.duration;
 }
-$('monitor').onchange = () => { send({type: 'monitor', on: $('monitor').checked}); if ($('monitor').checked && S.audio) S.audio.resume(); S.nextT = 0; };
+$('monitor').onchange = () => { send({type: 'monitor', on: $('monitor').checked}); if ($('monitor').checked && !S.audio) S.audio = new (window.AudioContext || window.webkitAudioContext)(); if (S.audio) { if ($('monitor').checked) S.audio.resume(); else S.audio.suspend(); } S.nextT = 0; };
 
 /* ---------------------------------------------------------------- transmissions (feed and log share the renderer) */
 function badges(r) {

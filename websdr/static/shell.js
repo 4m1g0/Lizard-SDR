@@ -135,6 +135,7 @@ function toast(text, { action, onAction, bad, ms = 8000 } = {}) {
   $('toasts').appendChild(t);
   while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
   setTimeout(() => t.remove(), ms);
+  return t;
 }
 const attempt = async (fn) => { try { return await fn(); } catch (e) { toast(e.message, { bad: true }); return null; } };
 
@@ -189,6 +190,7 @@ function layoutFrames(params) {
     applyFold(id);
     f.style.height = split ? `calc(${r[3]}% - 32px)` : '100%';
   });
+  syncBackground();
 }
 
 /* ------------------------------------------------------------------ audio: every app plays through a gain + pan of the shell */
@@ -197,6 +199,7 @@ function hookFrame(f) {
   try { w = f.contentWindow; if (!w || !w.document) return; } catch (e) { return; }
   w.addEventListener('keydown', onKey);
   applyFold(f.dataset.id);
+  w.addEventListener('pointerup', syncBackground);
   w.addEventListener('pointerdown', () => { closePopups(); focusPane(visible().indexOf(f.dataset.id)); });
   const Orig = w.AudioContext;
   if (!Orig || Orig.websdr) { applyMix(f.dataset.id); return; }
@@ -207,8 +210,9 @@ function hookFrame(f) {
       const out = super.destination, gain = this.createGain(), pan = this.createStereoPanner();
       gain.connect(pan).connect(out);
       this.websdrOut = gain;
-      f.mixers.push({ gain, pan });
+      f.mixers.push({ ctx: this, gain, pan });
       applyMix(f.dataset.id);
+      this.addEventListener('statechange', () => { if (this.state === 'running') BG.held = false; syncBackground(); });
     }
     get destination() { return this.websdrOut || super.destination; }
     static get websdr() { return true; }
@@ -230,13 +234,14 @@ function applyFold(id) {                                                      //
 function applyMix(id) {
   const f = frameFor(id), m = mixOf(id);
   if (!f) return;
-  for (const x of f.mixers || []) { x.gain.gain.value = m.mute ? 0 : 1; x.pan.pan.value = m.pan || 0; }
+  for (const x of f.mixers || []) { x.gain.gain.value = m.mute || BG.held ? 0 : 1; x.pan.pan.value = m.pan || 0; }
   try { f.contentDocument.querySelectorAll('audio,video').forEach((e) => { e.muted = !!m.mute; }); } catch (e) { /* not loaded */ }
 }
 function setMix(id, change) {
   S.mix[id] = { ...mixOf(id), ...change };
   save(MIX, S.mix);
   applyMix(id);
+  syncBackground();
   render();
 }
 function solo(id) {
@@ -245,6 +250,56 @@ function solo(id) {
   for (const a of others) { S.mix[a.id] = { ...mixOf(a.id), mute: !already }; applyMix(a.id); }
   setMix(id, { mute: false });
 }
+
+/* ------------------------------------------------------------------ sound in the background of a phone
+   Phones freeze a page that is not in front, and its sockets die, unless it plays media. Web Audio does not count: it gets no notification.
+   So while an application sounds, an <audio> element plays a loop that cannot be heard. It brings the notification of a music player, with its
+   pause button, and keeps the page alive. The loop is 50 Hz at -66 dBFS and not pure silence, which browsers treat as "not playing". */
+const BG = { on: /Android|iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1), held: false, want: false, el: null };
+function quietLoop() {                                                        // 10 s: the notification needs more than 5
+  const rate = 8000, n = rate * 10, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); text(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.round(24 * Math.sin(2 * Math.PI * 50 * i / rate)), true);
+  return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+}
+const soundingApps = () => S.apps.filter((a) => {
+  const f = AUDIO_APPS.has(a.base) && !mixOf(a.id).mute && frameFor(a.id);
+  return f && (f.mixers || []).some((x) => x.ctx.state === 'running');
+});
+function holdSound(held) {                                                    // paused / resumed from the notification, or by a phone call
+  BG.held = held;
+  if (!held && BG.note) { BG.note.remove(); BG.note = null; }
+  for (const a of S.apps) applyMix(a.id);
+  if (held && !document.hidden) offerSound();
+}
+function offerSound() { if (BG.note) BG.note.remove(); BG.note = toast('The sound is paused.', { action: 'Resume', ms: 60000, onAction: () => { holdSound(false); syncBackground(); } }); }
+function syncBackground() {
+  if (!BG.on) return;
+  const apps = soundingApps();
+  BG.want = apps.length > 0;
+  if (!BG.want) BG.held = false;
+  if (!BG.held && BG.note) { BG.note.remove(); BG.note = null; }
+  if (!BG.want || BG.held) { if (BG.el && !BG.el.paused) BG.el.pause(); return; }
+  if (!BG.el) {
+    const el = BG.el = new Audio(quietLoop()), ms = navigator.mediaSession;
+    el.loop = true;
+    el.onpause = () => { if (BG.want && !BG.held) holdSound(true); };
+    el.onplay = () => { if (BG.held) holdSound(false); };
+    const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch (e) { /* not in this browser */ } };
+    if (ms) { on('play', () => el.play()); on('pause', () => el.pause()); on('stop', () => el.pause()); }
+  }
+  for (const a of S.apps) applyMix(a.id);
+  const title = apps.map((a) => a.title).join(' + ');
+  if (window.MediaMetadata && BG.title !== title) {
+    BG.title = title;
+    navigator.mediaSession.metadata = new MediaMetadata({ title, artist: 'Lizard SDR' });
+  }
+  if (BG.el.paused) BG.el.play().catch(() => { /* needs a touch first: tried again with the next one */ });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (BG.held) offerSound(); else syncBackground(); } });
+document.addEventListener('pointerup', syncBackground);
 
 /* ------------------------------------------------------------------ choosing what is on screen */
 function storeView() {
