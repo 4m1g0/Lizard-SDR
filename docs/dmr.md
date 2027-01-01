@@ -11,7 +11,25 @@ talker alias, position, text messages and control signalling. Voice is decoded w
 * **Sync** says repeater, simplex (mobile sync words) or direct (TDMA direct mode); **CC** is the colour code; **BER** the wrong bits seen by the
   error correction; **MER** the cleanliness of the four levels; **offset** the frequency error, followed up to about ±2.5 kHz.
 * A click on a call shows its details. `CSV` downloads the history (the last 1000 calls, in memory only).
+* The **Recordings** tab lists the recorded calls (below).
 * Repeater: tune to its output. The input frequency carries the mobiles, one slot each.
+
+## Recordings
+
+Each clear voice call, of both slots and whatever slot you are listening to, is kept as an 8 kHz mono WAV with its data: radio, group, slot,
+colour code, frequency, start and length. Encrypted calls are never recorded. It works as in the Android app.
+
+**The recordings stay on this computer**, in `~/.local/share/websdr/dmr/` (`$XDG_DATA_HOME/websdr/dmr/`): `<id>.wav` and `<id>.json`. With
+`--demo` they go to a new temporary folder. The settings and the names are in `~/.config/websdr/dmr.json`. Nothing is sent anywhere. Recording
+private communications may be against the law where you are.
+
+* ▶ plays a call and then the ones that follow in the list; ⏮ ⏭ move between them and **Live** goes back to the receiver, which is silent
+  meanwhile. ☆ keeps one. Its details have **Download**, **Share** (where the browser can share files; it needs `https` or `localhost`),
+  **Only this group**, **Name the group / radio** and **Erase**. The list filters by slot, not heard, ★, group, and number, name or alias.
+* Names given to groups and radios are also shown in the live calls. Until a radio has one, the alias it sent is its name in the recordings.
+* ⚙: recording on or off, how long they are kept (10, **30**, 60 or 120 minutes; ★ ones stay) and erasing them all.
+* Limits: 30 minutes of audio per call; of those without ★, 300 MB and 3000 calls, the oldest going first. Expired ones are erased every 15 s.
+  The ★ ones have no limit of size.
 
 ### Voice
 
@@ -31,6 +49,8 @@ away if it is encrypted, protected or from an unknown manufacturer. No decryptio
 
 * WebSocket `dmr/ws`: described in `websdr/apps/dmr/app.py` and `tracker.py`.
 * `dmr/api/calls`, `dmr/api/messages`, `dmr/api/events`: JSON, or a table with `?format=csv`. `dmr/api/status`.
+* `dmr/api/recordings` and its audio, changes and names: described in `websdr/apps/dmr/app.py`. Audio is served with Range requests; requests
+  that change something are refused from pages of other sites.
 * `DmrApp.on_call_audio(call, pcm, rate)`: attribute, `None` by default. Called when a clear call with decoded voice ends, with the call as in the
   API, int16 samples and 8000. It runs in the capture thread: hand the data to another thread and return.
 
@@ -42,6 +62,7 @@ away if it is encrypted, protected or from an unknown manufacturer. No decryptio
 | `coding.py` | Hamming, Golay, QR, BPTC (196,96), embedded LC, short LC, CACH, rate 3/4 trellis, RS (12,9), CRC-8/9/16/32 and masks |
 | `parser.py` | link control, alias, GPS, CSBK, short LC, data headers, packets, text messages |
 | `tracker.py` | calls, packets and messages of each slot |
+| `calls.py` | the recordings: writer thread, retention, names |
 | `voice.py` | AMBE frame layout, build and interface of mbelib |
 | `mbelib/` | the vocoder, C sources by its author |
 | `synth.py` | encoder, modulator and the demo repeater at 446.15625 MHz (`--demo`) |

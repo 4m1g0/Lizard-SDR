@@ -149,3 +149,25 @@ tr.st{cursor:pointer} tr.st:hover{background:#ffffff0d} tr.st.sel{background:#4c
   header.tool .conn{align-self:center}
 }
 @media (max-width:760px){header.tool:not(.optopen)>.optmain>.row{flex-wrap:nowrap;width:100%;min-width:0}header.tool:not(.optopen)>.optmain select{flex:1;min-width:0}}
+
+/* APRS-IS dialog */
+#isDlg{width:min(520px,calc(100vw - 16px));max-height:calc(100dvh - 16px);padding:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;flex-direction:column}
+#isDlg[open]{display:flex}
+#isDlg::backdrop{background:#000a}
+.ishead{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
+.ishead h3{margin:0;font-size:15px}
+.isbody{overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.isbody>*{flex:none}
+.isbody p{margin:0}
+.isbody hr{width:100%;border:0;border-top:1px solid var(--line);margin:2px 0}
+.isnote{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:13px}
+.isnote ul{margin:4px 0 0;padding-left:18px}
+#isSending{display:flex;flex-direction:column;gap:8px}
+.isrow{display:flex;gap:8px 20px;align-items:center;flex-wrap:wrap}
+.ischk{display:flex;gap:8px;align-items:center;cursor:pointer}
+.isfield{display:flex;flex-direction:column;gap:3px}
+.isfield input{max-width:220px;min-width:0}
+.isfield .isrow{flex-wrap:nowrap;gap:8px}
+#isDlg input[type=password]{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
+.iserr{color:var(--bad);font-size:12px}
+@media (pointer:coarse){.ischk{min-height:40px}}

@@ -10,6 +10,9 @@ Server -> client JSON
   ``stations`` {stations:[...]}  (all stations, ~1/s when something changed; ``track`` = last 40 points [t,lat,lon])
   ``history``  {packets:[last 200], stations:[...], messages:[...]}  (once, right after connecting)
   ``cleared``, ``error`` {message}
+  ``aprsis``   {demo, settings:{show,radius_km,licensed,callsign,passcode_set,callsign_ok,passcode_ok,upload,share_position},
+               link:off|connecting|reading|verified|refused|error, server, error, uploaded, on_air}  (the passcode never comes back)
+  ``net``      {stations:[...]}  stations of APRS-IS not heard here, as in ``stations`` with ``net``: true (see aprsis.py)
 Binary (first byte = type)
   ``'A'`` audio: [u8 'A'][u32 LE rate][u8 channels][int16 LE PCM], 48 kHz mono, 50 ms frames, like the FM app (only after
           ``{"type":"audio","enabled":true}``)
@@ -17,7 +20,7 @@ Binary (first byte = type)
           dB = -130 + v*0.5 (re full scale), ~20 lines/s: the 1200 / 2200 Hz tones of the modem are visible.
 Client -> server JSON
   ``hardware`` {center_hz?, sample_rate?, gain?, ppm?}, ``channel`` {freq_hz?, bw?, afc?}, ``home`` {lat, lon} (null = none),
-  ``audio`` {enabled}, ``clear``.
+  ``audio`` {enabled}, ``clear``, ``aprsis`` {any of the settings, passcode (a number, null: forget it)}.
 HTTP: ``/api/status``, ``/api/stations.json``, ``/api/stations.kml``, ``/api/packets.json`` (``?format=csv``),
 ``/api/messages.json``.
 """
@@ -40,8 +43,10 @@ from aiohttp import WSMsgType, web
 
 from ... import rates
 from ...device import DeviceError, TuningRefused
+from ...keep import config_file
 from ..base import SdrApp
 from ..fm.dsp import AUDIO_RATE
+from .aprsis import AIR_KINDS, SERVER, AprsIs
 from .ax25 import parse_frame, tnc2
 from .chain import DEFAULT_BW, AprsChain
 from .parser import parse_aprs
@@ -116,6 +121,22 @@ class AprsApp(SdrApp):
         self._failed = 0
         self._decoded = 0
         self._last_stations = 0.0
+        demo = self.opts.get("demo", True)
+        # One link with APRS-IS for all the receivers; the clones find it in opts. "aprsis_server" is for the tests.
+        if "aprsis" not in self.opts:
+            self.opts["aprsis"] = AprsIs(config_file("aprsis", demo), demo, self.opts.get("aprsis_server", SERVER))
+        self.aprsis: AprsIs = self.opts["aprsis"]
+        self.aprsis.attach(self)
+
+    def on_air(self) -> bool:
+        """Receiving from a real radio: only then may anything be passed to the Internet."""
+        return self._running and getattr(self.device, "kind", None) in AIR_KINDS
+
+    def push(self, text: str) -> None:
+        """A message for every page of this app (event-loop thread)."""
+        for c in list(self.clients):
+            c.ctl.append(text)
+            c.wake.set()
 
     # ------------------------------------------------------------ lifecycle
     async def activate(self, center_hz=None, sample_rate=None, gain=..., ppm=None, **_ignored) -> None:
@@ -157,6 +178,7 @@ class AprsApp(SdrApp):
             self._thread = threading.Thread(target=self._reader, args=(dev, self._stop), name="aprs-reader", daemon=True)
             self._thread.start()
         self._broadcast_state()
+        self.aprsis.poke()
 
     async def deactivate(self) -> None:
         self._cancel_idle()
@@ -175,6 +197,7 @@ class AprsApp(SdrApp):
         if self.clients and not self.error:
             self.error = "The dongle is being used by another application"
         self._broadcast_state()
+        self.aprsis.poke()
 
     def share_need(self, slot):
         return self.hw["center_hz"], self.hw["sample_rate"], 2 * abs(self.ch["freq_hz"] - self.hw["center_hz"]) + 60e3
@@ -243,6 +266,7 @@ class AprsApp(SdrApp):
                     if p is None:
                         bad += 1
                     else:
+                        p["_air"] = getattr(dev, "kind", None) in AIR_KINDS
                         pkts.append(p)
                 spec = self._spectrum(audio)
                 aframes = self._audio_frames(audio) if self._want_audio else []
@@ -262,8 +286,9 @@ class AprsApp(SdrApp):
         except Exception as e:                       # a malformed packet must never stop the receiver
             log.debug("parse failed: %s", e)
             parsed = {"type": "unknown"}
+        # "_info": the bytes as heard, for the gate; taken out again before the packet is kept.
         return {"raw": tnc2(fr), "src": fr["src"], "dst": fr["dst"], "path": fr["path"], "variant": f["variant"],
-                "ptype": parsed.get("type", "unknown"), "aprs": parsed}
+                "ptype": parsed.get("type", "unknown"), "aprs": parsed, "_info": fr["info"] if fr["pid"] == 0xF0 else None}
 
     def _spectrum(self, audio: np.ndarray) -> bytes | None:
         if len(audio) == 0:
@@ -295,6 +320,7 @@ class AprsApp(SdrApp):
         self._failed += bad
         msgs = []
         for p in pkts:
+            info, air = p.pop("_info", None), p.pop("_air", False)
             p["id"] = self._next_id
             self._next_id += 1
             p["t"] = round(wall, 2)
@@ -302,6 +328,8 @@ class AprsApp(SdrApp):
             self._times.append(wall)
             self.packets.append(p)
             self.db.update(p, wall)
+            if info is not None:
+                self.aprsis.heard(p["src"], p["dst"], p["path"], info, air)
             m = self._message_of(p, wall)
             if m:
                 self.messages.append(m)
@@ -350,6 +378,7 @@ class AprsApp(SdrApp):
                 await self.manager.release(self)
         asyncio.ensure_future(cleanup())
         self._broadcast_state()
+        self.aprsis.poke()
 
     def _state(self) -> dict:
         hw, ch, dev = self.hw, self.ch, self.device
@@ -532,7 +561,10 @@ class AprsApp(SdrApp):
             c.ctl.append(self._state_json())
             c.ctl.append(json.dumps({"type": "history", "packets": list(self.packets)[-200:],
                                      "stations": self.db.listing(), "messages": list(self.messages)}))
+            c.ctl.append(self.aprsis.state_json())
+            c.ctl.append(self.aprsis.net_json())
             c.wake.set()
+            self.aprsis.poke()
             try:
                 await self.activate()
             except (DeviceError, ValueError, OSError) as e:
@@ -555,6 +587,7 @@ class AprsApp(SdrApp):
                 self._schedule_idle()
             else:
                 self._broadcast_state()
+            self.aprsis.poke()
         return ws
 
     async def _command(self, c: Client, msg: dict) -> None:
@@ -569,13 +602,17 @@ class AprsApp(SdrApp):
             lat, lon = msg.get("lat"), msg.get("lon")
             if lat is None or lon is None:
                 self.db.set_home(None)
+                self.aprsis.set_home(None)
             else:
                 lat, lon = float(lat), float(lon)
                 if not (-90 <= lat <= 90 and -180 <= lon <= 180):
                     raise ValueError("home out of range")
                 self.db.set_home((lat, lon))
+                self.aprsis.set_home((lat, lon))
             self._last_stations = 0.0
             self._broadcast_state()
+        elif kind == "aprsis":
+            self.aprsis.set(msg)
         elif kind == "clear":
             self.packets.clear()
             self.messages.clear()
@@ -599,6 +636,7 @@ class AprsApp(SdrApp):
         for c in list(self.clients):
             await c.ws.close()
         await self.deactivate()
+        await self.aprsis.detach(self)
 
 
 TRACK_ALL = 200

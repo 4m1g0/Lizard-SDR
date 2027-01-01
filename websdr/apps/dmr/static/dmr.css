@@ -83,10 +83,42 @@ a{color:var(--accent)}
 .ln{padding:3px 0;border-bottom:1px solid #ffffff0a;overflow-wrap:anywhere}
 .ln .tm{color:var(--mute);margin-right:6px}.ln b{font-weight:600;color:var(--accent);margin:0 6px}.ln i{font-style:normal;color:var(--warn)}
 
+.tabs button .badge{margin-left:2px}
+.recs{flex:1;min-height:0;display:flex;flex-direction:column}
+.recfilters{display:flex;flex-wrap:wrap;gap:6px;padding:6px 10px;flex:none}
+.recfilters input[type=text]{flex:1;min-width:120px;width:120px}
+.recnote{padding:0 10px 6px;border-bottom:1px solid var(--line);flex:none;overflow-wrap:anywhere}
+.rec{border-bottom:1px solid #ffffff0a}
+.rec.playing{background:#4cc2ff1f}
+.rec .head{display:flex;align-items:center;gap:6px;padding:3px 6px}
+.rec button.bare{background:none;border:0;color:var(--mute);font:inherit;cursor:pointer;flex:none;min-width:40px;min-height:34px}
+.rec button.play{color:var(--accent)}
+.rec button.star{font-size:18px}.rec button.star[aria-pressed=true]{color:var(--warn)}
+.rec button.what{flex:1;min-width:0;text-align:left;color:var(--mute)}
+.rec .what span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c3ccd8;font-size:13px}
+.rec .what small{display:block;font-size:11px;font-variant-numeric:tabular-nums}
+.rec.new .what span{color:var(--text);font-weight:600}
+.rec .info{padding:0 10px 8px 52px;font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+.rec .info>span{margin-right:12px;display:inline-block}.rec .info b{color:var(--text);font-weight:500}
+.rec .info .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.player{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-top:1px solid var(--line);flex:none}
+.player audio{flex:1;width:140px;min-width:140px;height:36px}
+#rSetup{font-size:16px}
+tr.more .btn{margin:4px 8px 0 0}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:14px 16px}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 8px;font-size:16px}
+dialog p{margin:8px 0;font-size:13px}
+dialog .wrap{flex-wrap:wrap;margin:8px 0}
+dialog .end{justify-content:flex-end;margin-top:12px}
+dialog .check{display:flex;gap:8px;align-items:center;min-height:40px}
+dialog .check.col{flex-direction:column;align-items:stretch}
+
 @media (max-width:1050px),(max-height:620px){
   body{overflow:auto}
   .grid{flex:none}
   .calls,.side{height:380px;flex:none}
+  .side:has(#recs:not(.hidden)){height:560px}       /* the list, under its filters and over its player */
 }
 @media (max-width:1050px){.grid{display:flex;flex-direction:column}.left{flex:none}}
 @media (max-width:560px){.slots{grid-template-columns:1fr}}

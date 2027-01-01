@@ -82,7 +82,7 @@ def make_apps(manager, demo: bool):
                             ("ais", "AisApp", "AIS"), ("sonde", "SondeApp", "Radiosondes"), ("dmr", "DmrApp", "DMR")):
         try:
             m = __import__(f"websdr.apps.{mod}.app", fromlist=[cls])
-            apps.append(getattr(m, cls)(manager))
+            apps.append(getattr(m, cls)(manager, **({"demo": demo} if mod in ("aprs", "sonde", "dmr") else {})))
         except ImportError as e:
             print(f"{label} app unavailable: {e}", file=sys.stderr, flush=True)
     try:

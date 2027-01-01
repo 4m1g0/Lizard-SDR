@@ -67,6 +67,7 @@
         <label><input type="checkbox" id="optTracks" checked> Tracks</label>
         <label><input type="checkbox" id="optLabels" checked> Labels</label>
         <button class="btn small" id="fitBtn">Fit</button>
+        <button class="btn small" id="isBtn" title="APRS Internet Service: the stations others receive, and sending what you receive">APRS-IS: off</button>
       </div>
     </div>
     <div class="bottom">
@@ -124,6 +125,47 @@
     </div></div>
   </aside>
 </main>
+<dialog id="isDlg" aria-labelledby="isTitle">
+  <div class="ishead"><h3 id="isTitle">APRS-IS</h3><button class="btn small" id="isClose">Close</button></div>
+  <div class="isbody">
+    <p>APRS-IS is the Internet side of APRS: receiving stations run by radio amateurs pass on to it what they hear. With it the map also shows stations your antenna cannot reach (grey, marked IS), and you can add what you receive.</p>
+    <div class="isnote">
+      <b>What is sent to the Internet</b> (nothing until you switch something on):
+      <ul>
+        <li><b>Showing the others:</b> your area, rounded to a tenth of a degree (about 10 km), the radius, and your callsign if you gave one.</li>
+        <li><b>Sending what you receive:</b> public for anyone (for example on aprs.fi) and for years: your callsign, that you received each packet and when, and the packet itself.</li>
+        <li><b>Your position:</b> only with its own switch, rounded to 0.01° (about 1 km).</li>
+      </ul>
+    </div>
+    <p id="isDemo" class="isnote hidden">Demo mode: nothing is connected or sent.</p>
+
+    <label class="ischk"><input type="checkbox" id="isShow"> <b>Show the stations others receive</b></label>
+    <div class="muted">No callsign needed. It connects while this page is open, and needs your position (“My position”).</div>
+    <label class="isrow">Around you, up to <select id="isRadius"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="500">500 km</option></select></label>
+    <hr>
+    <div><b>Do you have an amateur radio callsign?</b></div>
+    <div class="isrow">
+      <label class="ischk"><input type="radio" name="isLic" id="isYes"> Yes</label>
+      <label class="ischk"><input type="radio" name="isLic" id="isNo"> No</label>
+    </div>
+    <div class="muted" id="isUnanswered">Only needed to send what you receive to the network.</div>
+    <div id="isUnlicensed" class="hidden">Sending to the network needs an amateur licence. You can go on receiving and seeing the map.</div>
+    <div id="isSending" class="hidden">
+      <label class="isfield">Callsign for this receiver <input type="text" id="isCall" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <div class="muted" id="isCallNote"></div>
+      <label class="isfield">APRS-IS passcode <span class="isrow"><input type="password" id="isPass" maxlength="5" inputmode="numeric" autocomplete="off"><button class="btn small" id="isForget">Forget</button></span></label>
+      <div class="muted" id="isPassNote"></div>
+      <div class="muted">A number that goes with each callsign, so that nobody sends under another one by mistake. The app does not work it out for you. If you already use APRS-IS with another program, it is the same number; if not, the holder of the callsign asks for it from the author of their APRS software or their radio club (see aprs-is.net, “Connecting”).</div>
+      <label class="ischk"><input type="checkbox" id="isUpload"> <b>Send what I receive</b></label>
+      <div class="muted">Only from the air to the Internet: the app never transmits. It sends while the APRS receiver is running (it stops a minute after its last page closes), never the demo or recordings.</div>
+      <label class="ischk"><input type="checkbox" id="isPosition"> <b>Also publish where this receiver is</b></label>
+    </div>
+    <hr>
+    <div><b>State</b></div>
+    <div id="isState" aria-live="polite"></div>
+    <div id="isError" class="iserr"></div>
+  </div>
+</dialog>
 <script src="../static/map.js"></script>
 <script src="../static/ui.js"></script>
 <script src="static/aprs.js"></script>

@@ -13,7 +13,8 @@ const store = {get: k => { try { return localStorage.getItem('dmr.' + k); } catc
 const RASTER = 6250, MAX_CALLS = 1000, MAX_ROWS = 300;
 
 const S = {ws: null, state: null, calls: new Map(), events: new Map(), msgs: new Map(), open: null, spec: null, listening: false, first: true,
-           wait: 500, dirty: new Set(), asked: false};
+           wait: 500, dirty: new Set(), asked: false, recs: new Map(), book: {names: {}, lengths: [], minutes: 30, bytes: 0, record: true},
+           playing: null, recOpen: null, group: null};
 
 // ------------------------------------------------------------------ connection
 function send(m) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); }
@@ -48,6 +49,16 @@ function onJson(m) {
         if (m.event !== 'end') s.call = m.call; else if (s.call && s.call.id === m.call.id) s.call = null;
       }
       return mark('calls', 'slots');
+    case 'recordings':
+      S.recs = new Map(m.recordings.map(r => [r.id, r])); S.book = m;
+      if (S.playing && !S.recs.has(S.playing)) live();
+      return mark('recs', 'calls', 'slots');
+    case 'recording': S.recs.set(m.recording.id, m.recording); return mark('recs');
+    case 'recordings_gone':
+      for (const id of m.ids) S.recs.delete(id);
+      if (m.ids.includes(S.playing)) live();
+      return mark('recs');
+    case 'book': S.book = m; return mark('recs', 'calls', 'slots');
     case 'event': S.events.delete(m.id); S.events.set(m.id, m); trim(S.events, 500); return mark('events');
     case 'message': S.msgs.set(m.id, m); trim(S.msgs, 500); return mark('msgs');
     case 'cleared': S.calls.clear(); S.events.clear(); S.msgs.clear(); return mark('calls', 'events', 'msgs');
@@ -77,6 +88,7 @@ function render() {
   if (d.has('calls')) renderCalls();
   if (d.has('msgs')) renderMsgs();
   if (d.has('events')) renderEvents();
+  if (d.has('recs')) renderRecs();
   if (d.has('spec')) drawSpec();
 }
 function renderState() {
@@ -108,6 +120,11 @@ function renderState() {
 }
 const DOING = {idle: 'idle', data: 'data packet', control: 'control signalling', voice: 'voice', '': 'no signal'};
 const dest = c => c.dst == null ? '—' : (c.group ? 'TG ' : '') + (c.dst === 16777215 ? 'everyone' : c.dst);
+// names the user gave ('g <group>', 'r <radio>') and the alias a radio sent ('a <radio>')
+const given = (k, id) => id == null ? undefined : S.book.names[k + ' ' + id];
+const radio = id => given('r', id) || given('a', id);
+const destNamed = c => { const n = c.group ? given('g', c.dst) : given('r', c.dst); return dest(c) + (n ? ' ' + n : ''); };
+const srcNamed = c => given('r', c.src) ? `${given('r', c.src)} (${c.src})` : c.src;
 function flags(c) {
   return (c.emergency ? '<span class="flag sos">EMERGENCY</span>' : '') + (c.encrypted ? `<span class="flag enc">🔒 encrypted${c.alg ? ' ' + esc(c.alg) : ''}</span>` : '') +
     (c.broadcast ? '<span class="flag">broadcast</span>' : '');
@@ -117,8 +134,8 @@ function renderSlots() {
     const s = S.state ? S.state.slots[i] : {slot: i + 1, doing: '', call: null}, c = s.call;
     if (!c) return `<div class="slot s${i + 1}"><div class="top"><b>SLOT ${i + 1}</b><span>${esc(DOING[s.doing] ?? s.doing)}</span></div><div class="who muted">—</div></div>`;
     return `<div class="slot s${i + 1} talk"><div class="top"><b>SLOT ${i + 1}</b><span>${c.group === false ? 'private call' : c.group ? 'group call' : 'call'}</span><span class="dur">${dur(c.duration)}</span></div>
-      <div class="who" title="${esc(c.alias)}">${c.alias ? esc(c.alias) : c.src == null ? 'identifying…' : esc(c.src)}</div>
-      <div class="to">${c.src == null ? '' : `${esc(c.src)} → <b>${esc(dest(c))}</b>`}${c.gps ? ` <span class="muted">· ${c.gps.lat.toFixed(4)}, ${c.gps.lon.toFixed(4)}</span>` : ''}</div>
+      <div class="who" title="${esc(c.alias)}">${esc(given('r', c.src) || c.alias || (c.src ?? 'identifying…'))}</div>
+      <div class="to">${c.src == null ? '' : `${esc(c.src)} → <b>${esc(destNamed(c))}</b>`}${c.gps ? ` <span class="muted">· ${c.gps.lat.toFixed(4)}, ${c.gps.lon.toFixed(4)}</span>` : ''}</div>
       <div class="flags">${flags(c)}${c.late_entry ? '<span class="flag">joined late</span>' : ''}</div></div>`;
   }).join('');
 }
@@ -126,12 +143,12 @@ function renderCalls() {
   const f = $('filter').value.trim().toLowerCase(), slot = +$('fSlot').value;
   const all = [...S.calls.values()].sort((a, b) => b.t_start - a.t_start || b.id - a.id);
   const list = all.filter(c => (!slot || c.slot === slot) &&
-    (!f || `${c.src} ${dest(c)} ${c.alias || ''} ${c.encrypted ? 'encrypted' : ''} ${c.emergency ? 'emergency' : ''}`.toLowerCase().includes(f)));
+    (!f || `${srcNamed(c)} ${destNamed(c)} ${c.alias || ''} ${c.encrypted ? 'encrypted' : ''} ${c.emergency ? 'emergency' : ''}`.toLowerCase().includes(f)));
   $('nCalls').textContent = list.length === all.length ? all.length : `${list.length} of ${all.length}`;
   $('noCalls').classList.toggle('hidden', !!list.length);
   $('noCalls').textContent = all.length ? 'No call matches the filter.' : 'No calls heard yet. Tune to a DMR channel: click a signal in the spectrum or type its frequency.';
   $('rows').innerHTML = list.slice(0, MAX_ROWS).map(c =>
-    `<tr class="c${c.end ? '' : ' live'}" data-id="${c.id}"><td>${hms(c.t_start)}</td><td class="ts${c.slot}">${c.slot}</td><td>${esc(dest(c))}</td><td>${esc(c.src ?? '—')}</td>
+    `<tr class="c${c.end ? '' : ' live'}" data-id="${c.id}"><td>${hms(c.t_start)}</td><td class="ts${c.slot}">${c.slot}</td><td title="${esc(destNamed(c))}">${esc(destNamed(c))}</td><td title="${esc(srcNamed(c))}">${esc(srcNamed(c) ?? '—')}</td>
      <td title="${esc(c.alias)}">${esc(c.alias)}</td><td>${dur(c.duration)}</td><td>${c.emergency ? '<span title="Emergency">🆘</span>' : ''}${c.encrypted ? '<span title="Encrypted">🔒</span>' : ''}</td>
      <td>${c.level_db == null ? '—' : c.level_db.toFixed(0) + ' dB'}</td><td>${pct(c.ber)}</td></tr>` + (S.open === c.id ? more(c) : '')).join('');
 }
@@ -141,7 +158,7 @@ function more(c) {
     ['Late entry', c.late_entry ? 'yes' : 'no'], ['Offset', c.offset_hz + ' Hz'], ['Decoded audio', c.audio_s ? dur(c.audio_s) : 'none'], ['End', c.end || 'in progress']];
   if (c.gps) kv.push(['Position', `${c.gps.lat.toFixed(5)}, ${c.gps.lon.toFixed(5)}${c.gps.error_m ? ' (±' + c.gps.error_m + ' m)' : ''}`]);
   if (c.lc) kv.push(['Unreadable link control', c.lc]);
-  return `<tr class="more"><td colspan="9">${kv.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('')}</td></tr>`;
+  return `<tr class="more"><td colspan="9">${kv.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('')}<div>${nameButtons(c)}</div></td></tr>`;
 }
 function renderMsgs() {
   $('nMsg').textContent = S.msgs.size;
@@ -206,7 +223,7 @@ new ResizeObserver(() => mark('spec')).observe(cv);
 // ------------------------------------------------------------------ audio
 let actx = null, vol = null, nextT = 0;
 function play(buf, dv) {
-  if (!actx || !S.listening) return;
+  if (!actx || !S.listening || S.playing) return;
   const rate = dv.getUint32(1, true), pcm = new Int16Array(buf.slice(6));
   const ab = actx.createBuffer(1, pcm.length, rate), d = ab.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) d[i] = pcm[i] / 32768;
@@ -243,12 +260,167 @@ $('resume').onclick = () => send({type: 'resume'});
 $('clear').onclick = () => { if (confirm('Empty the call history, messages and event log for every viewer?')) send({type: 'clear'}); };
 $('csv').href = withToken('api/calls?format=csv');
 $('filter').oninput = $('fSlot').onchange = () => mark('calls');
-$('rows').onclick = e => { const r = e.target.closest('tr.c'); if (r) { S.open = S.open === +r.dataset.id ? null : +r.dataset.id; mark('calls'); } };
-function tab(ev) {
-  $('tabEv').classList.toggle('on', ev); $('tabMsg').classList.toggle('on', !ev);
-  $('events').classList.toggle('hidden', !ev); $('msgs').classList.toggle('hidden', ev); mark('events');
+$('rows').onclick = e => { const n = e.target.closest('[data-name]'); if (n) return askName(n.dataset.name); const r = e.target.closest('tr.c'); if (r) { S.open = S.open === +r.dataset.id ? null : +r.dataset.id; mark('calls'); } };
+function tab(which) {
+  for (const [t, p] of [['tabMsg', 'msgs'], ['tabEv', 'events'], ['tabRec', 'recs']]) {
+    $(t).classList.toggle('on', p === which); $(p).classList.toggle('hidden', p !== which);
+  }
+  mark('events', 'recs');
 }
-$('tabEv').onclick = () => tab(true); $('tabMsg').onclick = () => tab(false);
+$('tabMsg').onclick = () => tab('msgs'); $('tabEv').onclick = () => tab('events'); $('tabRec').onclick = () => tab('recs');
 
-mark('state', 'slots', 'calls', 'msgs', 'events');
+// ------------------------------------------------------------------ recordings
+const au = $('audio');
+const later = (a, b) => a.t_start - b.t_start || a.id.localeCompare(b.id);
+const when = t => new Date(t * 1000).toDateString() === new Date().toDateString() ? hms(t) : new Date(t * 1000).toLocaleDateString() + ' ' + hms(t);
+const from = r => radio(r.src) ? `${radio(r.src)} (${r.src})` : r.src ?? 'unknown';
+const to = r => r.dst == null ? 'unknown' : r.dst === 16777215 ? 'everyone' : r.group ? `TG ${r.dst}${given('g', r.dst) ? ' ' + given('g', r.dst) : ''}` :
+  radio(r.dst) ? `${radio(r.dst)} (${r.dst})` : r.dst;
+const wavUrl = id => withToken(`api/recordings/${id}.wav`);
+const fileName = r => { const d = new Date(r.t_start * 1000), p = n => String(n).padStart(2, '0');
+  return ['DMR', `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, `${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`, 'S' + r.slot,
+          r.dst != null ? 'to' + r.dst : null, r.src != null ? 'from' + r.src : null].filter(Boolean).join('_') + '.wav'; };
+const canShare = (() => { try { return !!(navigator.canShare && navigator.canShare({files: [new File([new Uint8Array(1)], 'a.wav', {type: 'audio/wav'})]})); }
+                          catch (e) { return false; } })();
+
+function matches(r) {
+  const slot = +$('rSlot').value, f = $('rText').value.trim().toLowerCase();
+  if (slot && r.slot !== slot || S.group != null && r.dst !== S.group || $('rKept').classList.contains('on') && !r.kept || $('rUnheard').classList.contains('on') && r.heard) return false;
+  return !f || [r.src, r.dst, r.alias, r.group ? given('g', r.dst) : null, radio(r.src)].some(v => v != null && String(v).toLowerCase().includes(f));
+}
+function renderRecs() {
+  $('nRec').textContent = S.recs.size;
+  renderSetup();
+  if ($('recs').classList.contains('hidden')) return;
+  const b = S.book;
+  $('recNote').textContent = (b.record === false ? 'Recording is off. ' : '') + (b.error ? b.error + '. ' : '') +
+    `Recordings stay on this computer, in ${b.temporary ? 'a temporary folder (demo)' : b.folder}.`;
+  $('rGroup').classList.toggle('hidden', S.group == null);
+  $('rGroup').textContent = S.group == null ? '' : `Only ${given('g', S.group) || 'TG ' + S.group} ×`;
+  $('rGroup').classList.add('on');
+  const list = [...S.recs.values()].filter(r => r.id === S.playing || matches(r)).sort((x, y) => later(y, x));
+  const top = $('recList').scrollTop;
+  $('recList').innerHTML = list.slice(0, MAX_ROWS).map(recRow).join('') || (S.recs.size ?
+    '<div class="pad muted">No call matches the filter<br><button class="btn small" data-act="clear">Clear filters</button></div>' :
+    '<div class="pad muted">Clear calls will be recorded here, to be played again.</div>');
+  $('recList').scrollTop = top;
+}
+function recRow(r) {
+  const here = r.id === S.playing, on = here && !au.paused;
+  return `<div class="rec${here ? ' playing' : ''}${r.heard ? '' : ' new'}" data-id="${esc(r.id)}"><div class="head">
+    <button class="bare play" data-act="play" title="${on ? 'Pause' : 'Play'}" aria-label="${on ? 'Pause' : 'Play'}">${on ? '❚❚' : '▶'}</button>
+    <button class="bare what" data-act="open" aria-expanded="${S.recOpen === r.id}"><span>${esc(from(r))} → ${esc(to(r))}</span><small>${esc(when(r.t_start))} · S${+r.slot} · ${dur(r.audio_s)}${r.emergency ? ' · emergency' : ''}</small></button>
+    <button class="bare star" data-act="keep" aria-pressed="${r.kept}" title="${r.kept ? 'Do not keep' : 'Keep'}" aria-label="${r.kept ? 'Do not keep' : 'Keep'}">${r.kept ? '★' : '☆'}</button>
+    </div>${S.recOpen === r.id ? recInfo(r) : ''}</div>`;
+}
+function nameButtons(c) {
+  return (c.group && c.dst != null ? `<button class="btn small" data-name="g ${+c.dst}">Name the group</button>` : '') +
+    (c.src != null ? `<button class="btn small" data-name="r ${+c.src}">Name the radio</button>` : '');
+}
+function recInfo(r) {
+  const kv = [['Channel', r.freq_hz ? mhz(r.freq_hz) + ' MHz' : null], ['Mode', r.mode], ['Colour code', r.cc], ['Type', r.group ? 'group call' : 'private call'],
+    ['From', r.src], ['To', r.dst], ['Alias', r.alias], ['Joined late', r.late_entry ? 'yes' : null], ['Bit errors', r.ber == null ? null : pct(r.ber)],
+    ['Position', r.gps ? `${r.gps.lat.toFixed(5)}, ${r.gps.lon.toFixed(5)}` : null]];
+  return `<div class="info">${kv.filter(([, v]) => v != null && v !== '').map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join('')}
+    <div class="acts"><a class="btn small" href="${esc(wavUrl(r.id) + (TOKEN ? '&' : '?') + 'download=1')}" download="${esc(fileName(r))}">Download</a>
+    ${canShare ? '<button class="btn small" data-act="share">Share</button>' : ''}
+    ${r.group && r.dst != null ? '<button class="btn small" data-act="group">Only this group</button>' : ''}${nameButtons(r)}
+    <button class="btn small" data-act="erase">Erase</button></div></div>`;
+}
+async function change(url, body, method = 'POST') {
+  try {
+    const r = await fetch(withToken(url), {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+    if (!r.ok) note((await r.json().catch(() => ({}))).error || `Not done (${r.status})`);
+  } catch (e) { note('Not done: the server does not answer'); }
+}
+
+// ---- the player: one after another, and the receiver is silent while a recording is being heard
+function playRec(r) {
+  S.playing = r.id; S.recs.get(r.id).heard = true;
+  $('player').classList.remove('hidden');
+  au.src = wavUrl(r.id);
+  au.play().catch(() => {});                          // autoplay refused: the controls are there
+  change(`api/recordings/${r.id}`, {heard: true});
+  mark('recs');
+}
+function live() {
+  if (!S.playing) return;
+  S.playing = null; au.pause(); au.removeAttribute('src'); au.load();
+  $('player').classList.add('hidden'); nextT = 0;
+  mark('recs');
+}
+function step(dir) {
+  const cur = S.recs.get(S.playing);
+  if (!cur) return live();
+  const list = [...S.recs.values()].filter(r => matches(r) && later(r, cur) * dir > 0).sort((x, y) => later(x, y) * dir);
+  if (list.length) playRec(list[0]); else if (dir > 0) live();
+}
+au.onended = () => step(1);
+au.onerror = () => { if (S.playing && au.getAttribute('src')) step(1); };
+au.onplay = au.onpause = () => mark('recs');
+$('prev').onclick = () => step(-1); $('next').onclick = () => step(1); $('live').onclick = live;
+
+async function share(r) {
+  try {
+    const blob = await (await fetch(wavUrl(r.id))).blob();
+    await navigator.share({files: [new File([blob], fileName(r), {type: 'audio/wav'})]});
+  } catch (e) { if (e.name !== 'AbortError') note('It could not be shared'); }
+}
+$('recList').onclick = e => {
+  const n = e.target.closest('[data-name]'); if (n) return askName(n.dataset.name);
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  if (b.dataset.act === 'clear') {
+    $('rSlot').value = '0'; $('rText').value = ''; S.group = null;
+    for (const id of ['rKept', 'rUnheard']) chip(id, false);
+    return mark('recs');
+  }
+  const r = S.recs.get(b.closest('.rec').dataset.id); if (!r) return;
+  switch (b.dataset.act) {
+    case 'play': if (S.playing !== r.id) playRec(r); else if (au.paused) au.play(); else au.pause(); return;
+    case 'open': S.recOpen = S.recOpen === r.id ? null : r.id; return mark('recs');
+    case 'keep': return change(`api/recordings/${r.id}`, {kept: !r.kept});
+    case 'share': return share(r);
+    case 'group': S.group = r.dst; return mark('recs');
+    case 'erase': if (confirm(r.kept ? 'Erase this favourite recording?' : 'Erase this recording?')) change(`api/recordings/${r.id}`, null, 'DELETE');
+  }
+};
+function chip(id, on) { $(id).classList.toggle('on', on); $(id).setAttribute('aria-pressed', on); }
+for (const id of ['rKept', 'rUnheard']) $(id).onclick = () => { chip(id, !$(id).classList.contains('on')); mark('recs'); };
+$('rGroup').onclick = () => { S.group = null; mark('recs'); };
+$('rText').oninput = $('rSlot').onchange = () => mark('recs');
+
+// ---- how long they are kept, and erasing them all (a second tap on the same button does it)
+let asked = '';
+function renderSetup() {
+  const b = S.book;
+  $('recOn').checked = !!b.record;
+  $('recSize').textContent = `⏱ ${b.minutes} min · ${Math.round(b.bytes / 1e6)} MB`;
+  $('recMinutes').innerHTML = b.lengths.map(m => `<button type="button" class="btn small${m === b.minutes ? ' on' : ''}" aria-pressed="${m === b.minutes}" data-min="${+m}">${+m} min</button>`).join('');
+  $('eraseAll').classList.toggle('hidden', ![...S.recs.values()].some(r => r.kept));
+  $('eraseSome').textContent = 'Erase all but ★' + (asked === 'eraseSome' ? '  ?' : '');
+  $('eraseAll').textContent = 'Erase everything, ★ too' + (asked === 'eraseAll' ? '  ?' : '');
+}
+$('rSetup').onclick = () => { asked = ''; renderSetup(); $('recDlg').showModal(); };
+$('recOn').onchange = () => change('api/recordings/settings', {record: $('recOn').checked});
+$('recMinutes').onclick = e => { const b = e.target.closest('[data-min]'); if (b) change('api/recordings/settings', {minutes: +b.dataset.min}); };
+for (const id of ['eraseSome', 'eraseAll']) $(id).onclick = () => {
+  if (asked !== id) { asked = id; return renderSetup(); }
+  asked = ''; live(); $('recDlg').close(); change('api/recordings/delete', {kept: id === 'eraseAll'});
+};
+
+// ---- names
+let naming = '';
+function askName(key) {
+  naming = key;
+  $('nameTitle').textContent = key[0] === 'g' ? 'Name the group' : 'Name the radio';
+  $('nameNum').textContent = key.slice(2);
+  $('nameText').value = S.book.names[key] || '';
+  $('nameDlg').returnValue = '';
+  $('nameDlg').showModal();
+}
+$('nameDlg').onclose = () => { if ($('nameDlg').returnValue === 'ok') change('api/names', {key: naming, name: $('nameText').value}); };
+// Enter accepts: without this the browser would take the first button, Cancel
+$('nameText').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('nameDlg').close('ok'); } };
+
+mark('state', 'slots', 'calls', 'msgs', 'events', 'recs');
 connect();

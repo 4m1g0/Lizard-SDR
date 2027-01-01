@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 import pytest
-from aiohttp import web
+from aiohttp import WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 from websdr import cli, server
@@ -236,6 +236,28 @@ async def shell_client(apps, manager, token=None):
     return c
 
 
+class AppWithSocket(SdrApp):
+    id = "sock"
+
+    def subapp(self):
+        async def ws(request):
+            w = web.WebSocketResponse()
+            await w.prepare(request)
+            await w.send_str("hello")
+            await w.receive()
+            return w
+
+        async def thing(_request):
+            return web.Response(text="ok")
+        app = web.Application()
+        app.router.add_get("/ws", ws)
+        app.router.add_route("*", "/thing", thing)
+        return app
+
+    async def deactivate(self):
+        pass
+
+
 def test_shell_api_and_mounting():
     async def go():
         log = []
@@ -323,6 +345,30 @@ def test_tetra_app_start_stop_demo():
         r = await c.post("/tetra/api/stop")
         assert (await r.json())["running"] is False and m.owner is None
         await c.close()
+    run(go())
+
+
+def test_pages_of_other_sites_cannot_give_orders():
+    async def go():
+        m = DeviceManager.demo(1)
+        c = await shell_client([AppWithSocket(m)], m)
+        try:
+            own = f"http://{c.host}:{c.port}"
+            for origin, extra, ok in ((None, {}, True), (own, {}, True), ("http://evil.example", {}, False), ("null", {}, False),
+                                      ("https://radio.example", {"X-Forwarded-Host": "radio.example"}, True)):
+                headers = {**({"Origin": origin} if origin else {}), **extra}
+                if ok:
+                    ws = await c.ws_connect("/sock/ws", headers=headers)
+                    assert await ws.receive_str() == "hello"
+                    await ws.close()
+                else:
+                    with pytest.raises(WSServerHandshakeError) as e:
+                        await c.ws_connect("/sock/ws", headers=headers)
+                    assert e.value.status == 403
+                assert ((await c.delete("/sock/thing", headers=headers)).status == 200) == ok
+            assert (await c.get("/sock/thing", headers={"Origin": "http://evil.example"})).status == 200     # only read: the browser keeps the answer from it
+        finally:
+            await c.close()
     run(go())
 
 
