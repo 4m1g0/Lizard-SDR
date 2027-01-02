@@ -46,7 +46,7 @@
   const LIVE_N = 12;
   const L = new Map();
   function renderLive() {
-    const rows = [...L.values()].filter((r) => !(r.path && r.duration_s < 1)).sort((a, b) => b.t_start - a.t_start).slice(0, LIVE_N);
+    const all = [...L.values()].filter((r) => !(r.path && r.duration_s < 1)).sort((a, b) => b.t_start - a.t_start), rows = all.slice(0, rowsHeld($('trLive'), all.map((r) => r.id), LIVE_N));
     drawRows($('trLive'), rows.length ? rows.map((r) => [r.id, rowHtml(r)])
       : [['', '<div class="empty">' + (T.state.available === false ? 'Transcription is not available in this server.' : 'What is said on each call appears here as soon as the call ends.') + '</div>']]);
     $('trLiveState').textContent = T.state.state ? '· ' + (T.state.state === 'ready' ? 'Whisper ready' : T.state.state) : '';
@@ -72,13 +72,14 @@
     return true;
   }
 
-  async function load(more) {
-    if (!more) { T.offset = 0; T.rows.clear(); } else T.offset += T.per;
+  async function load(more, atLeast = 0) {
+    if (!more) T.offset = 0; else T.offset += T.per;
     try {
-      const q = { limit: T.per, offset: T.offset }; if (T.q) q.q = T.q; if (T.group) q.group = T.group;
+      const q = { limit: Math.max(T.per, atLeast), offset: T.offset }; if (T.q) q.q = T.q; if (T.group) q.group = T.group;
       const r = await fetch(url('', q));
       if (r.status === 503) { setState({ state: 'unavailable', available: false }); return; }
       const j = await r.json();
+      if (!more) T.rows.clear();
       T.total = j.total; j.rows.forEach((x) => T.rows.set(x.id, x));
       const sel = $('trGroup'), cur = sel.value;
       sel.innerHTML = '<option value="">All talkgroups</option>' + j.groups.map((g) => `<option value="${esc(g.value)}">GSSI ${esc(g.value)} (${g.count})</option>`).join('');
@@ -144,7 +145,7 @@
   function onRow(row) {
     const known = L.has(row.id) || T.rows.has(row.id);
     L.set(row.id, row);
-    if (L.size > 200) for (const r of [...L.values()].sort((a, b) => a.t_start - b.t_start).slice(0, 100)) L.delete(r.id);
+    if (L.size > 200 && $('trLive').children.length <= LIVE_N) for (const r of [...L.values()].sort((a, b) => a.t_start - b.t_start).slice(0, 100)) L.delete(r.id);
     if (!known) T.total++;
     if (logShown()) { T.rows.set(row.id, row); render(); return; }               // the whole log is loaded again when it is opened
     if (!known) { const b = $('trBadge'); b.textContent = (+b.textContent || 0) + 1; }
@@ -152,7 +153,7 @@
   }
   async function resync() {                                                      // what arrived while there was no connection
     await loadLive();
-    if (logShown() && T.offset === 0) await load();
+    if (logShown() && T.offset === 0) await load(false, T.rows.size);          // as many as there are: a shorter list would throw the reader to its end
   }
   let sock = null, heard = 0;
   function connect() {
