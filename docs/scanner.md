@@ -138,10 +138,10 @@ and are not offered in the UI.
   unavailable*, the setup retries every 60 s and, when the model is ready, the waiting recordings are transcribed automatically.
   *allow downloading* off forbids network use (a model already on disk still works).
 
-**Where it is set**: **🗣** in the top bar (the Whisper chip and a button in DMR open it too). Language, model, usual words and the limit of disk
+**Where it is set**: **🗣️** in the top bar (the Whisper chip and a button in DMR open it too). Language, model, usual words and the limit of disk
 space are one setting for every application that records.
 
-**Model size** (🗣; `stt.model` in `settings.json`): `tiny` (~75 MB), `base` (~145 MB), **`small`** (~484 MB,
+**Model size** (🗣️; `stt.model` in `settings.json`): `tiny` (~75 MB), `base` (~145 MB), **`small`** (~484 MB,
 default), `medium` (~1.5 GB). Measured here (16-core desktop CPU, 4 threads, int8, a 6.9 s Spanish espeak-ng clip, clean and
 with added noise, voice-band filtered, real-time factor = seconds of processing per second of audio):
 
@@ -158,7 +158,7 @@ The test audio is unnatural synthetic speech, so these numbers rank the models b
 
 **Helping Whisper with radio audio**: the recording is resampled to 16 kHz mono, high/low cut to the voice band (150-3800 Hz,
 zero-phase) and level-normalised before transcription; decoding is greedy at temperature 0 with *no* conditioning on
-previous text and no timestamps; the **initial prompt** (*Words that are usual* in 🗣, editable, can be put back) lists typical vocabulary
+previous text and no timestamps; the **initial prompt** (*Words that are usual* in 🗣️, editable, can be put back) lists typical vocabulary
 (PMR, "cambio y corto", "pan-pan", "mayday", "aeronave", ...) and biases spelling towards it. Language `auto` (detected on the
 first 30 s; unreliable on short narrowband clips: choose `es` for Spanish traffic). Audio longer than 30 s is transcribed in
 30 s windows. The runtime uses at most 4 threads and one worker thread with a bounded queue (default 16): when it cannot keep up

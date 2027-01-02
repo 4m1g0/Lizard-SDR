@@ -76,7 +76,7 @@ With several dongles, `websdr` manages a *pool*: each app requests a receiver an
 - Many dongles share the serial number `00000001`: the order may change when you replug them (the panel warns about this).
 
 ## Speech recognition
-The **🗣** button sets the language, the model and the usual words with which Whisper writes down what is said, and the disk space for recordings. It is one setting for the scanner and DMR, and everything is done on this computer. Choosing the language instead of detecting it helps a lot with short calls.
+The **🗣️** button sets the language, the model and the usual words with which Whisper writes down what is said, and the disk space for recordings. It is one setting for the scanner and DMR, and everything is done on this computer. Choosing the language instead of detecting it helps a lot with short calls.
 
 ## Telegram
 The **✈** button sends every transcribed transmission (scanner, DMR) to a Telegram channel of yours: a voice message with its text. Off until you give it a bot and a channel; see `docs/telegram.md`.
