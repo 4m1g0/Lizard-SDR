@@ -229,7 +229,7 @@ class ScanEngine:
     def purge(self) -> int:
         r = self.cfg.get("retention", {})
         try:
-            return self.store.purge(r.get("days", 0), r.get("max_gb", 0) * 1e9)
+            return self.store.purge(r.get("days", 0), r.get("max_gb", 0) * 1e9, sources=r.get("sources"))
         except Exception:
             log.exception("retention purge failed")
             return 0

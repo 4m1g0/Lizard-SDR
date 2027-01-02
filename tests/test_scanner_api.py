@@ -273,6 +273,12 @@ def test_keep_route_expiry_and_bulk_delete_spares_favourites(tmp_path, monkeypat
             assert (await (await r.client.post("/scanner/api/log/delete", json={"filter": {"freq": 446006251, "tol": 0}})).json())["deleted"] == 1
             assert (await (await r.client.post("/scanner/api/config", json={"retention": {"days": 10 / 1440}})).json())["config"]["retention"]["days"] == 10 / 1440
             assert r.app.store.stats()["count"] == 2                        # nothing is old yet
+            for bad in ([], {"dmr": -1}, {"Not ok": 1}):
+                assert (await r.client.post("/scanner/api/config", json={"retention": {"sources": bad}})).status == 400
+            ret = (await (await r.client.post("/scanner/api/config", json={"retention": {"sources": {"dmr": 2}}})).json())["config"]["retention"]
+            assert ret["sources"] == {"dmr": 2} and ret["days"] == 10 / 1440
+            ret = (await (await r.client.post("/scanner/api/config", json={"retention": {"sources": {"dmr": None}}})).json())["config"]["retention"]
+            assert ret["sources"] == {}
             now[0] += 11 * 60
             for _ in range(100):                                            # the periodic pass, with nothing scanning
                 if r.app.store.stats()["count"] == 1:

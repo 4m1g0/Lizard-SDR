@@ -80,6 +80,18 @@ def test_update_delete_retention_and_path_safety(tmp_path):
     assert not [d for d in tmp_path.iterdir() if d.is_dir()]             # empty day directories are removed
 
 
+def test_a_source_can_have_a_time_of_its_own(tmp_path):
+    def ids(s):
+        return {r["label"] for r in s.query()[0]}
+    now = time.time()
+    s = LogStore(tmp_path)
+    for name, source, age in (("a", "scanner", 2), ("b", "scanner", 40), ("c", "dmr", 2), ("d", "dmr", 40), ("e", "dmr", 0.01)):
+        s.add(t_start=now - age * 86400 - 1, t_end=now - age * 86400, freq_hz=1, mode="nfm", duration_s=1.0, label=name, source=source)
+    assert s.purge(days=30, now=now, sources={"dmr": 0}) == 1 and ids(s) == {"a", "c", "d", "e"}       # 0 = never, whatever the others do
+    assert s.purge(days=0, now=now, sources={"dmr": 1}) == 2 and ids(s) == {"a", "e"}
+    assert s.purge(days=1, now=now) == 1 and ids(s) == {"e"}
+
+
 def test_new_path_layout_and_export(tmp_path):
     s = LogStore(tmp_path)
     t = time.mktime((2026, 12, 22, 19, 5, 7, 0, 0, -1))

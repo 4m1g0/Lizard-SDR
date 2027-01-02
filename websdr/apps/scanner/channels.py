@@ -3,6 +3,7 @@ configuration schema (validated, JSON friendly).  Pure functions, no I/O."""
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass
 
 from ... import rates
@@ -215,6 +216,17 @@ def clean_config(update: dict, base: dict | None = None) -> dict:
             cfg["retention"]["days"] = _num(r, "days", 0, 36500, 30)
         if "max_gb" in r:
             cfg["retention"]["max_gb"] = _num(r, "max_gb", 0, 10000, 2.0)
+        if "sources" in r:                                  # {source: days}: decoders with a time of their own; null = the common one again
+            if not isinstance(r["sources"], dict):
+                raise ConfigError("retention.sources must be an object {source: days}")
+            own = cfg["retention"].setdefault("sources", {})
+            for k, v in r["sources"].items():
+                if not re.fullmatch(r"[a-z0-9_]{1,20}", str(k)):
+                    raise ConfigError("unknown source in retention.sources")
+                if v is None:
+                    own.pop(k, None)
+                else:
+                    own[k] = _num(r["sources"], k, 0, 36500, 30)
     return cfg
 
 

@@ -79,6 +79,7 @@ class ScannerApp(SdrApp):
         self._tetra = None
         self.cfg: dict = copy.deepcopy(chmod.DEFAULT_CONFIG)
         self._cfg_loaded = False
+        self.on_purged: list = []                    # called with the number of rows that the retention removed
         self.engine: ScanEngine | None = None
         self.units: list[Unit] = []
         self._thread: threading.Thread | None = None
@@ -402,6 +403,7 @@ class ScannerApp(SdrApp):
 
     # ------------------------------------------------------------ configuration
     async def set_config(self, update: dict) -> dict:
+        _ = self.store                               # the saved settings first: they would replace the new ones
         old = self.cfg
         new = chmod.clean_config(update, old)
         restart = self._running and new["sample_rate"] != old["sample_rate"]
@@ -472,10 +474,12 @@ class ScannerApp(SdrApp):
         """Apply the retention now and tell the open pages if something went."""
         store = self.store
         r = self.cfg["retention"]
-        n = await asyncio.get_running_loop().run_in_executor(None, lambda: store.purge(r["days"], r["max_gb"] * 1e9))
+        n = await asyncio.get_running_loop().run_in_executor(None, lambda: store.purge(r["days"], r["max_gb"] * 1e9, sources=r.get("sources")))
         if n:
             self._stats_cache = (0.0, {})
             self._push_now(json.dumps({"type": "purged", "removed": n}))
+            for f in self.on_purged:
+                f(n)
         return n
 
     async def _index(self, request):
