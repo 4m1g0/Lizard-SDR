@@ -319,7 +319,7 @@ function renderPlayer(m) {
   const p = m.player || {};
   const ch = p.channel && findCh(m, p.channel);
   const who = (p.heard || []).filter((h) => h.group || h.talker).map((h) => `${p.channel === 'ALL' ? h.channel + ' ' : ''}${[h.group, h.talker].map((x) => x ?? '?').join(' ← ')}`).join(' · ');
-  $('plTitle').textContent = ch ? `${p.paused ? '⏸' : '▶'} ${ch.label || ch.id}${who ? ' · ' + who : ''}` : 'Not playing';
+  $('plTitle').textContent = ch ? `${p.paused ? '⏸' : '▶'} ${p.channel === 'ALL' && who ? who : (ch.label || ch.id) + (who ? ' · ' + who : '')}` : 'Not playing';
   $('plTitle').title = who ? 'Group ← radio that talks' : '';
   const sub = $('plSub');
   if (!ch) { sub.textContent = 'Pick a channel and press “Listen”'; sub.classList.remove('behind'); }
