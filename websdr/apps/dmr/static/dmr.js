@@ -301,11 +301,12 @@ function renderRecs() {
   $('rGroup').textContent = S.group == null ? '' : `Only ${given('g', S.group) || 'TG ' + S.group} ×`;
   $('rGroup').classList.add('on');
   const list = [...S.recs.values()].filter(r => r.id === S.playing || matches(r)).sort((x, y) => later(y, x));
-  const top = $('recList').scrollTop, more = list.length - S.recShown;
-  $('recList').innerHTML = list.slice(0, S.recShown).map(recRow).join('') + (more > 0 ? `<div class="pad"><button class="btn small" data-act="more">Older… (${more})</button></div>` : '') || (S.recs.size ?
+  const more = list.length - S.recShown, rows = list.slice(0, S.recShown).map(r => [r.id, recRow(r)]);
+  if (more > 0) rows.push(['more', `<div class="pad"><button class="btn small" data-act="more">Older… (${more})</button></div>`]);
+  if (!rows.length) rows.push(['', S.recs.size ?
     '<div class="pad muted">No call matches the filter<br><button class="btn small" data-act="clear">Clear filters</button></div>' :
-    '<div class="pad muted">Clear calls will be recorded here, to be played again.</div>');
-  $('recList').scrollTop = top;
+    '<div class="pad muted">Clear calls will be recorded here, to be played again.</div>']);
+  drawRows($('recList'), rows);
 }
 function recRow(r) {
   const here = r.id === S.playing, on = here && !au.paused;

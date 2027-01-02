@@ -309,7 +309,7 @@ function feedMatch(r) {
 }
 function renderFeed(newId) {
   const rows = S.feed.filter(feedMatch);
-  $('feed').innerHTML = rows.map(rowHtml).join('');
+  drawRows($('feed'), rows.map((r) => [r.id, rowHtml(r)]));
   $('feedEmpty').classList.toggle('hidden', rows.length > 0);
   $('feedEmpty').textContent = S.feed.length ? 'No transmission matches the filters.' : 'Nothing recorded yet. The scanner stops on every transmission it finds, records it and writes down what was said.';
   attachPlayer($('feed'));
@@ -335,7 +335,7 @@ function updateRow(r) {
   const i = S.feed.findIndex((x) => x.id === r.id);
   if (i >= 0) S.feed[i] = r;
   if (i >= 0) renderFeed();
-  document.querySelectorAll(`#logRows [data-id="${r.id}"]`).forEach((el) => { const t = document.createElement('div'); t.innerHTML = rowHtml(r); el.replaceWith(t.firstChild); });
+  document.querySelectorAll(`#logRows [data-id="${r.id}"]`).forEach((el) => { const t = document.createElement('div'); t.innerHTML = rowHtml(r); Object.assign(t.firstChild, {rowKey: el.rowKey, rowHtml: rowHtml(r)}); el.replaceWith(t.firstChild); });
   attachPlayer($('logRows'));
 }
 async function rowAction(e) {
@@ -403,7 +403,7 @@ async function loadLog() {
   if (!j) return;
   S.total = j.total; S.bands = j.bands || [];
   j.rows.forEach((r) => S.rows.set(r.id, r));
-  $('logRows').innerHTML = j.rows.map(rowHtml).join('') || '<div class="empty">No recordings match.</div>';
+  drawRows($('logRows'), j.rows.length ? j.rows.map((r) => [r.id, rowHtml(r)]) : [['', '<div class="empty">No recordings match.</div>']]);
   attachPlayer($('logRows'));
   $('logCount').textContent = `${j.total} transmissions · page ${S.page + 1}/${Math.max(1, Math.ceil(j.total / S.per))}`;
   $('prev').disabled = S.page === 0; $('next').disabled = (S.page + 1) * S.per >= j.total;
