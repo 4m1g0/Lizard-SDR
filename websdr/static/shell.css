@@ -229,3 +229,8 @@ body{height:100dvh}
 /* source of the floating window (picture in picture): it has to be in the page, but it is not for looking at */
 .floatsrc{position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 #float[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+@media (max-width:420px){                                                   /* five buttons and still room for the name of the application */
+  .bar{gap:2px;padding:0 4px}
+  .devchip{min-width:36px;padding:4px 3px;justify-content:center}
+  .more{padding:0 5px;min-width:36px}.more::before{content:""}
+}
