@@ -8,6 +8,7 @@ from collections import deque
 import numpy as np
 
 from .store import SAMPLE_RATE, ChannelBuffer
+from .stretch import Stretcher
 
 CHUNK = 0.1            # seconds of audio per chunk handed to the transport
 LEAD = 0.4             # how far ahead of real time a client is fed
@@ -22,6 +23,9 @@ ALL = "ALL"            # the channel that is all of them at the same time
 MIX_DELAY = 2.5        # s: each channel is decoded in pieces, and they have to wait for one another
 SAME_TURN = 1.0        # s of silence inside what one radio says
 AUTO_MIN_UNHEARD = 0.3
+SPEEDS = (1.0, 1.5, 2.0, 3.0)
+FAST_FROM, FAST_UNTIL = 3.0, 1.0      # s waiting to be heard: with less there is nothing to catch up with, and it is heard as it arrives
+AGAIN = 1.5            # s: "previous" within this time of the beginning of a call goes to the one before
 
 _TS_BITS = ((8, 1), (4, 2), (2, 3), (1, 4))   # timeslot_assigned bitmask -> TN
 
@@ -38,10 +42,12 @@ class Listener:
         self.hold = False                     # True after an explicit Stop: do not pick a channel by itself
         self.paused = False
         self.gen = 0
+        self.speed = 1.0
+        self._fast: Stretcher | None = None
         self._cursors: dict[str, float] = {}
         self._origin: float | None = None     # wall time at which the current run of chunks started playing
         self._sent = 0.0                      # seconds of audio sent in this run
-        self._chunks: list[tuple[float, float, float]] = []   # (run offset, cursor before, duration)
+        self._chunks: list[tuple[float, float, float, float]] = []   # (run offset, cursor before, duration, seconds of the recording in it)
         self._quiet_ref = join                # wall time at which silence on the current channel began
         self._last_audio = -1e9
 
@@ -50,16 +56,16 @@ class Listener:
         return self._cursors.get(ch, self.join)
 
     def _reset_run(self) -> None:
-        self._origin, self._sent, self._chunks = None, 0.0, []
+        self._origin, self._sent, self._chunks, self._fast = None, 0.0, [], None
 
     def _flush(self, now: float) -> None:
         """Discontinuity: audio already sent but not yet played is discarded, so rewind the cursor to the playhead."""
         if self.current is not None and self._origin is not None and self._chunks:
             played = min(max(now - self._origin, 0.0), self._sent)
             if played < self._sent:
-                for off, cb, dur in self._chunks:
-                    if off <= played < off + dur + 1e-9:
-                        self._cursors[self.current] = cb + (played - off)
+                for off, cb, dur, src in self._chunks:
+                    if dur and off <= played < off + dur + 1e-9:
+                        self._cursors[self.current] = cb + (played - off) / dur * src
                         break
         self._reset_run()
         self.gen += 1
@@ -92,7 +98,30 @@ class Listener:
             return
         now = self.hub.wall()
         self._flush(now)
-        self._cursors[self.current] = max(0.0, self.cursor(self.current) - float(seconds))
+        t = self.cursor(self.current) - float(seconds)
+        if seconds < 0:                           # forward, not beyond what there is
+            t = min(t, max(self.cursor(self.current), self.hub._buffer(self.current).live_end()))
+        self._cursors[self.current] = max(0.0, t)
+
+    def step(self, direction: int) -> None:
+        """To the beginning of the next call (+1; after the last one, live) or of this one and, pressed again, of those before (-1)."""
+        ch = self.current
+        if ch is None:
+            return
+        self._flush(self.hub.wall())
+        cur = self.cursor(ch)
+        t = self.hub.turn(ch, cur if direction > 0 else cur - AGAIN * self.speed, direction)
+        if t is not None:
+            self._cursors[ch] = t
+        elif direction > 0:
+            self.select(ch, "live")
+
+    def set_speed(self, speed: float) -> None:
+        if speed not in SPEEDS:
+            raise ValueError(f"speed must be one of {', '.join(f'{v:g}' for v in SPEEDS)}")
+        if speed != self.speed:
+            self._flush(self.hub.wall())
+            self.speed = float(speed)
 
     def live(self) -> None:
         if self.current is not None:
@@ -153,18 +182,42 @@ class Listener:
         out: list[tuple[str, float, np.ndarray]] = []
         if self._origin is not None and now - self._origin > self._sent:   # client ran dry: start a fresh run
             self._reset_run()
+        if self.speed != 1.0:
+            cur = self.cursor(ch)
+            ahead = min(buf.unheard(cur), buf.live_end() - cur)
+            fast = ahead > (FAST_UNTIL if self._fast is not None else FAST_FROM)
+        else:
+            fast = False
         for _ in range(64):
             lead = (self._sent - (now - self._origin)) if self._origin is not None else 0.0
             if lead >= LEAD:
                 break
             cur = self.cursor(ch)
-            pcm, nxt = buf.read(cur, CHUNK)
+            tail = None
+            if fast:
+                self._fast = self._fast or Stretcher(self.speed)
+                pcm, nxt = buf.read(cur, CHUNK * self.speed)
+            elif self._fast is not None:             # it caught up: first what was still inside
+                pcm, nxt, self._fast, tail = None, cur, None, self._fast.flush()
+            else:
+                pcm, nxt = buf.read(cur, CHUNK)
+            src = len(pcm) / SAMPLE_RATE if pcm is not None else 0.0
+            if fast and pcm is not None:
+                pcm = self._fast.feed(pcm)
+            elif fast:
+                fast = False
+                continue
+            elif tail is not None:
+                pcm = tail
             if pcm is None:
                 break
+            if not len(pcm):
+                self._cursors[ch] = nxt
+                continue
             if self._origin is None:
                 self._origin, self._sent, self._chunks = now, 0.0, []
             dur = len(pcm) / SAMPLE_RATE
-            self._chunks.append((self._sent, cur, dur))
+            self._chunks.append((self._sent, cur, dur, src))
             self._chunks = self._chunks[-16:]
             out.append((ch, cur, pcm))
             self._cursors[ch] = nxt
@@ -324,6 +377,24 @@ class Hub:
                              "encrypted": c["encrypted"], "tn": c["tn"], "state": c["state"], "play": None})
         rows.sort(key=lambda r: r["t"], reverse=True)
         return rows[:limit]
+
+    def turn(self, ch: str, t: float, direction: int) -> float | None:
+        """Where the next call after ``t`` begins, or the last one before it (the first of all if there is none)."""
+        with self._lock:
+            starts = sorted(r["play"]["start"] for r in self._rows() if r["play"] and ch in (ALL, r["play"]["channel"]))
+        if direction > 0:
+            return next((s for s in starts if s > t + 0.05), None)
+        return max((s for s in starts if s < t), default=starts[0] if starts else None)
+
+    def heard(self, ch: str, t: float) -> list[dict]:
+        """Who talks at that moment of the recording."""
+        out = []
+        for c in self.channel_ids() if ch == ALL else [ch]:
+            b = self._buffers.get(c)
+            who = b.at(t) if b is not None else None
+            if who is not None:
+                out.append({"channel": c, "group": who.get("group"), "talker": who.get("talker")})
+        return out
 
     def calls(self, before: float | None = None, limit: int = 300) -> dict:
         """A page of the list, from ``before`` to the past."""
@@ -492,6 +563,7 @@ class Hub:
             else:
                 pc, behind = 0.0, 0.0
             player = {"channel": cur_ch, "cursor": pc, "behind": behind, "playing": l.playing(now),
-                      "paused": l.paused, "auto": l.auto, "auto_silence": l.auto_silence}
+                      "paused": l.paused, "speed": l.speed, "fast": l._fast is not None,
+                      "heard": self.heard(cur_ch, pc) if cur_ch is not None else [], "auto": l.auto, "auto_silence": l.auto_silence}
             calls = self._rows(CALLS_IN_STATE)
         return {"type": "state", "now": now, "net": net, "channels": channels, "player": player, "calls": calls, "span": span}

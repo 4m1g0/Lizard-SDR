@@ -22,8 +22,8 @@ function banner(msg, ms) {
   clearTimeout(bannerTimer); if (msg && ms) bannerTimer = setTimeout(() => banner(''), ms);
 }
 const presetById = (id) => S.presets.find((p) => p.id === id);
-const bandName = (id) => id === 'tetra' ? 'TETRA' : id === 'dmr' ? 'DMR' : id === 'custom' ? 'Custom' : (presetById(id) || {}).short || id || '';
-const bandOf = (r) => (r.extra || {}).band || (r.source === 'tetra' ? 'tetra' : '');
+const bandName = (id) => id === 'custom' ? 'Custom' : (presetById(id) || {}).short || id || '';
+const bandOf = (r) => (r.extra || {}).band || '';
 
 /* ---------------------------------------------------------------- websocket */
 function connect() {
@@ -266,14 +266,15 @@ function rowHtml(r) {
     `<div class="act">${r.path ? '<button class="btn small" data-act="play" title="Play (or click the row)">▶</button>' : ''}` +
     (r.path ? `<a class="btn small" href="api/audio/${r.id}.wav${tokq}" download="${wavName(r)}" title="Save the audio" aria-label="Save the audio">⤓</a>` +
       (canShare ? '<button class="btn small" data-act="share" title="Share the audio" aria-label="Share the audio">📤</button>' : '') : '') +
-    `${r.source === 'scan' ? '<button class="btn small" data-act="lock" title="Never stop on this frequency">🔒</button>' : ''}` +
+    '<button class="btn small" data-act="lock" title="Never stop on this frequency">🔒</button>' +
     `<button class="btn small star" data-act="keep" aria-pressed="${!!r.kept}" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button>` +
     `<button class="btn small" data-act="retry" title="Transcribe again">↻</button><button class="btn small bad" data-act="del" title="Delete">✕</button></div></div>`;
 }
 function playerEl() {
   if (!S.audioEl) {
     const a = document.createElement('audio'); a.controls = true; a.preload = 'none'; S.audioEl = a;
-    a.onended = () => { S.openId = null; a.remove(); document.querySelectorAll('.tx.open').forEach((x) => x.classList.remove('open')); };
+    S.player = document.createElement('div'); S.player.className = 'playbar'; S.player.append(a, speedPicker(a));
+    a.onended = () => { S.openId = null; S.player.remove(); document.querySelectorAll('.tx.open').forEach((x) => x.classList.remove('open')); };
   }
   return S.audioEl;
 }
@@ -281,17 +282,17 @@ function attachPlayer(container) {                                      // one <
   const a = S.audioEl;
   if (!a || S.openId == null) return;
   const row = container.querySelector(`.tx[data-id="${S.openId}"]`);
-  if (row) { row.classList.add('open'); row.appendChild(a); }
+  if (row) { row.classList.add('open'); row.appendChild(S.player); }
 }
 function openRow(id, forcePlay) {
   const r = S.rows.get(id);
   if (!r || !r.path) return;
   const a = playerEl();
-  if (S.openId === id && !forcePlay) { if (a.paused) a.play().catch(() => {}); else { a.pause(); a.remove(); S.openId = null; document.querySelectorAll('.tx.open').forEach((x) => x.classList.remove('open')); } return; }
+  if (S.openId === id && !forcePlay) { if (a.paused) a.play().catch(() => {}); else { a.pause(); S.player.remove(); S.openId = null; document.querySelectorAll('.tx.open').forEach((x) => x.classList.remove('open')); } return; }
   S.openId = id; a.src = `api/audio/${id}.wav${tokq}`;
   document.querySelectorAll('.tx.open').forEach((x) => x.classList.remove('open'));
   const visible = [...document.querySelectorAll(`.tx[data-id="${id}"]`)].find((x) => x.offsetParent !== null);
-  if (visible) { visible.classList.add('open'); visible.appendChild(a); }
+  if (visible) { visible.classList.add('open'); visible.appendChild(S.player); }
   a.play().catch(() => {});
 }
 function feedMatch(r) {
@@ -333,14 +334,13 @@ function updateRow(r) {
   S.rows.set(r.id, r);
   const i = S.feed.findIndex((x) => x.id === r.id);
   if (i >= 0) S.feed[i] = r;
-  else if (r.source === 'tetra' || r.source === 'dmr') { S.feed.push(r); S.feed.sort((a, b) => b.t_start - a.t_start); S.feed.length = Math.min(S.feed.length, 100); }   // TETRA rows are created by the TETRA tab
-  if (i >= 0 || r.source === 'tetra' || r.source === 'dmr') renderFeed();
+  if (i >= 0) renderFeed();
   document.querySelectorAll(`#logRows [data-id="${r.id}"]`).forEach((el) => { const t = document.createElement('div'); t.innerHTML = rowHtml(r); el.replaceWith(t.firstChild); });
   attachPlayer($('logRows'));
 }
 async function rowAction(e) {
   const tx = e.target.closest('.tx');
-  if (!tx || e.target.closest('audio, a')) return;
+  if (!tx || e.target.closest('.playbar, a')) return;
   const id = +tx.dataset.id, b = e.target.closest('button[data-act]');
   if (!b || b.dataset.act === 'play') { openRow(id); return; }
   if (b.dataset.act === 'share') { shareRow(S.rows.get(id)); return; }
@@ -348,7 +348,7 @@ async function rowAction(e) {
     if (!confirm((S.rows.get(id) || {}).kept ? 'This one is a ★ favourite. Delete it and its audio?' : 'Delete this transmission and its audio?')) return;
     await api('log/' + id, {method: 'DELETE'}).catch((x) => banner(x.message, 5000));
     S.feed = S.feed.filter((r) => r.id !== id);
-    if (S.openId === id) { S.openId = null; playerEl().pause(); playerEl().remove(); }
+    if (S.openId === id) { S.openId = null; playerEl().pause(); S.player.remove(); }
     renderFeed(); loadLog();
   } else if (b.dataset.act === 'keep') {
     const r = await post(`log/${id}/keep`, {kept: !(S.rows.get(id) || {}).kept}).catch((x) => (banner(x.message, 5000), null));
@@ -370,7 +370,7 @@ async function reloadFeed() {                                            // some
   const j = await api('log?limit=40').catch(() => null);
   if (!j) return;
   S.feed = j.rows; j.rows.forEach((r) => S.rows.set(r.id, r)); renderFeed();
-  if (S.openId != null && !S.feed.some((r) => r.id === S.openId) && $('tab-log').classList.contains('hidden')) { S.openId = null; playerEl().pause(); playerEl().remove(); }
+  if (S.openId != null && !S.feed.some((r) => r.id === S.openId) && $('tab-log').classList.contains('hidden')) { S.openId = null; playerEl().pause(); S.player.remove(); }
   if (!$('tab-log').classList.contains('hidden')) loadLog();
 }
 

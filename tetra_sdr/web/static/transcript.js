@@ -33,7 +33,7 @@
       `<div class="t" title="${esc(day(r.t_start))}">${clock(r.t_start)}</div>` +
       `<div class="who"><b>${esc(x.channel || '')}</b> · GSSI <b>${esc(x.group ?? '?')}</b> · ISSI ${esc(x.talker ?? '?')}</div>` +
       `${txt}<div>${badge} <span class="dur">${(+r.duration_s).toFixed(1)} s${conf}</span> ` +
-      `<button class="btn small star" aria-pressed="${!!r.kept}" aria-label="Keep" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button></div></div>`;
+      `<button class="btn small star" aria-pressed="${!!r.kept}" aria-label="Keep" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button> <button class="btn small del" title="Delete this call and its audio" aria-label="Delete">✕</button></div></div>`;
   }
 
   function render() {
@@ -57,6 +57,7 @@
   $('trLiveOpen').addEventListener('click', () => document.querySelector('#viewTabs [data-view="transcriptView"]').click());
   $('trLive').addEventListener('click', (e) => {
     const el = e.target.closest('.trrow'); if (!el) return;
+    if (e.target.closest('.del')) { erase(L.get(+el.dataset.id)); return; }
     if (e.target.closest('.star')) { star(L.get(+el.dataset.id)); return; }
     const r = L.get(+el.dataset.id); if (!r || !r.path) return;
     const a = $('trAudio');
@@ -132,6 +133,12 @@
   }));
   async function star(r) { const n = r && await post(`/keep/${r.id}`, { kept: !r.kept }); if (n) { if (L.has(n.id)) L.set(n.id, n); if (T.rows.has(n.id)) T.rows.set(n.id, n); render(); } }
 
+  async function erase(r) {
+    if (!r || !confirm(r.kept ? 'This one is a ★ favourite. Delete it and its audio?' : 'Delete this call and its audio?')) return;
+    if (T.playing === r.id) { $('trAudio').pause(); T.playing = null; }
+    if (await post(`/delete/${r.id}`, {})) { L.delete(r.id); if (T.rows.delete(r.id)) T.total--; render(); }
+  }
+
   /* ---- live updates */
   const logShown = () => !$('transcriptView').classList.contains('vhide');
   function onRow(row) {
@@ -188,6 +195,7 @@
   $('trJson').addEventListener('click', (e) => { e.currentTarget.href = url('/export.json', exportQ()); });
   $('trRows').addEventListener('click', (e) => {
     const el = e.target.closest('.trrow'); if (!el) return;
+    if (e.target.closest('.del')) { erase(T.rows.get(+el.dataset.id)); return; }
     if (e.target.closest('.star')) { star(T.rows.get(+el.dataset.id)); return; }
     const r = T.rows.get(+el.dataset.id); if (!r || !r.path) return;
     const a = $('trAudio');

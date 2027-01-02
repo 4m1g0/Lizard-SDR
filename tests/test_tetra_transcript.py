@@ -309,5 +309,10 @@ def test_one_time_for_recordings_texts_and_bars(tmp_path):
             assert tetra.hub.retention > 1e10
             s = await post("/settings", {"keep_min": None})
             assert (s["keep_min"], s["keep_own"]) == (43200, False)
+            await post(f"/delete/{other}", {}, 404)                               # by hand: the call, its audio and its mark, here and now
+            new = next(r for r in scanner.store.query({"source": "tetra"})[0] if r["id"] != star)
+            assert (await post(f"/delete/{new['id']}", {}))["deleted"] == 1 and not scanner.store.abs(new["path"]).exists()
+            await asyncio.sleep(0.1)
+            assert bar(tetra) == [] and scanner.store.get(star) and scanner.store.get(other)
         scanner.store.close()
     asyncio.run(go())

@@ -89,6 +89,7 @@ td.st-active{color:var(--ok)} td.st-ended{color:var(--mute)}
 .player{position:fixed;left:0;right:0;bottom:0;background:#141a22f2;backdrop-filter:blur(8px);border-top:1px solid var(--line);
   display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 20px;z-index:6}
 .pl-info{min-width:140px;flex:1}
+#bSpeed{min-width:64px}
 .pl-title{font-weight:700}
 .pl-sub{font-size:12px;color:var(--mute)}
 .pl-sub.behind{color:var(--warn)}
@@ -164,6 +165,7 @@ a.btn{text-decoration:none;display:inline-block}
   .dl{padding:10px 0}
   .startpanel{padding:16px 12px}.startcard{padding:16px}
   .player{padding:6px 12px calc(6px + env(safe-area-inset-bottom));gap:6px 8px;max-height:70vh;overflow-y:auto}
+  .pl-ctl .btn span{display:none}
   .pl-info{min-width:0}.pl-title,.pl-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #plMore{display:block}#plMore[aria-expanded=true]{border-color:var(--accent)}
   .pl-main{border:0;padding:0;flex:1 1 100%;order:1}.pl-main .lbl{display:none}

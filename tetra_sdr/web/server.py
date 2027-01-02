@@ -187,6 +187,12 @@ def handle_command(l, m: dict) -> None:
         l.seek(str(m["channel"]), float(m["t"]))
     elif t == "back":
         l.back(float(m["seconds"]))
+    elif t == "step":
+        if m["direction"] not in (1, -1):
+            raise ValueError("direction must be 1 or -1")
+        l.step(int(m["direction"]))
+    elif t == "speed":
+        l.set_speed(float(m["speed"]))
     elif t == "live":
         l.live()
     elif t == "auto":

@@ -98,6 +98,7 @@ a{color:var(--accent)}
 .rec .what span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#c3ccd8;font-size:13px}
 .rec .what small{display:block;font-size:11px;font-variant-numeric:tabular-nums}
 .rec.new .what span{color:var(--text);font-weight:600}
+.rec .said{padding:0 10px 6px 52px;overflow-wrap:anywhere;color:var(--text)}.rec .said.none{color:var(--mute);font-size:12px;font-style:italic}
 .rec .info{padding:0 10px 8px 52px;font-size:12px;color:var(--mute);overflow-wrap:anywhere}
 .rec .info>span{margin-right:12px;display:inline-block}.rec .info b{color:var(--text);font-weight:500}
 .rec .info .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}

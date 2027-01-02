@@ -12,7 +12,7 @@ Binary: 'S' [u8][f64 centre_hz][f64 bin_hz][u32 n][n x u8]  spectrum of the curr
         'A' [u8][u32 rate][u8 channels=1][int16 LE PCM]  live audio of the transmission being recorded (only after ``monitor``).
 Client -> server JSON: ``pause`` / ``resume`` (hold on the current channel), ``skip`` (leave the transmission being recorded), ``monitor`` {on}, ``lockout`` {freq_hz, on}.
 HTTP (all under /scanner/): ``api/status``, ``api/config`` GET/POST, ``api/log`` (filters: q, freq_min, freq_max, freq, day_from, day_to,
-min_conf, source, status, with_text, limit, offset, order), ``api/log/<id>``, ``api/audio/<id>.wav``, ``DELETE api/log/<id>``,
+min_conf, status, with_text, limit, offset, order), ``api/log/<id>``, ``api/audio/<id>.wav``, ``DELETE api/log/<id>``,
 ``POST api/log/delete`` {ids | filter}, ``api/export.csv`` / ``api/export.json`` (same filters), ``POST api/transcribe`` {ids | pending},
 ``POST api/start`` / ``api/stop``, ``POST api/purge``, ``POST api/log/<id>/keep {kept}``, ``GET api/stt``."""
 from __future__ import annotations
@@ -27,7 +27,6 @@ import threading
 import time
 from pathlib import Path
 
-import numpy as np
 from aiohttp import WSMsgType, web
 
 from ...device import DeviceError
@@ -35,10 +34,11 @@ from ..base import SdrApp
 from . import channels as chmod
 from .logic import estimate_cycle
 from .engine import ScanEngine, Unit
-from .store import LogStore, WavWriter, default_base
+from .store import LogStore, default_base
 from .stt import FakeTranscriber, Job, SttService, select_transcriber
 
 log = logging.getLogger("websdr.scanner")
+OWN = "scan"                  # the ``source`` of the rows of this application: other decoders may use the store, and their calls are theirs
 EXPIRY_PERIOD = 30.0          # s between two passes of the retention: the shortest choice is 10 minutes
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -79,6 +79,7 @@ class ScannerApp(SdrApp):
         self._tetra = None
         self.cfg: dict = copy.deepcopy(chmod.DEFAULT_CONFIG)
         self._cfg_loaded = False
+        self._dmr = None                             # the recordings of the DMR application
         self.on_purged: list = []                    # called with the number of rows that were removed
         self.engine: ScanEngine | None = None
         self.units: list[Unit] = []
@@ -150,45 +151,52 @@ class ScannerApp(SdrApp):
         _ = self.store
         if self.stt is None:
             self.stt = SttService(self.store, lambda: self.cfg, on_update=self._row_updated, factory=self._factory_or_default())
-            self.stt.add_listener(lambda row: self.notifier is not None and self.notifier.offer(row, self.store))
+            if self._dmr is not None:
+                self.stt.add_store(self._dmr)
+            self.stt.add_listener(self._offer)
             self.stt.start()
         return self.stt
 
-    def log_call(self, source: str, call: dict, pcm, rate: int) -> None:
-        """A finished voice call of another decoder (DMR): it goes to this log and is transcribed like any transmission.  Called from a
-        capture thread, so the work is done elsewhere.  Encrypted calls are refused."""
-        if call.get("encrypted") or len(pcm) < rate:
-            return
+    def _offer(self, row) -> None:
+        if self.notifier is not None and row is not None:
+            self.notifier.offer(row, self._dmr if self._dmr is not None and row["source"] == "dmr" else self.store)
 
-        def work():
+    def attach_dmr(self, dmr_app) -> None:
+        """Called once by ``cli.make_apps``.  The DMR calls are only in the DMR application: this one lends it the speech recognition
+        and counts its recordings in the limit of disk."""
+        self._dmr = store = dmr_app.store
+        store.common_limit = True
+        store.transcribe = lambda row: self._ensure_stt().submit(
+            Job(row["id"], str(store.abs(row["path"])), row["rate"], row["duration_s"], store))
+
+    def _adopt_dmr(self) -> None:
+        """The DMR calls that earlier versions wrote in this log go to the DMR application, which keeps them as long as they would have been here."""
+        dmr = self._dmr
+        rows = list(self.store.iter_all({"source": "dmr"})) if dmr is not None else []
+        if not rows:
+            return
+        from ..dmr.calls import LENGTHS
+        days, now = self.cfg["retention"]["days"], dmr.book()["minutes"]
+        if now and (not days or days * 1440 > now):
+            dmr.set(minutes=min((m for m in LENGTHS if days and m >= days * 1440), default=0))
+        for r in rows:
+            p = self.store.abs(r["path"])
             try:
-                t0 = float(call.get("t_start") or time.time() - len(pcm) / rate)
-                dur = round(len(pcm) / rate, 2)
-                path = self.store.new_path(t0, call.get("freq_hz") or 0, source, f"TS{call.get('slot') or 0}")
-                w = WavWriter(path, rate)
-                w.write(np.asarray(pcm, dtype="<i2"))
-                w.close()
-                who = f"{'TG' if call.get('group') else 'to'} {call.get('dst')} · from {call.get('alias') or call.get('src')}"
-                row = self.store.add(t_start=t0, t_end=float(call.get("t_end") or t0 + dur), freq_hz=int(call.get("freq_hz") or 0), mode=source,
-                                     label=who, source=source, receiver=source, duration_s=dur, rate=rate, path=self.store.rel(path),
-                                     bytes=path.stat().st_size, stt_status="pending",
-                                     extra={"band": source, "group": call.get("dst") if call.get("group") else None, "talker": call.get("src"),
-                                            "slot": call.get("slot"), "cc": call.get("cc")})
-                self._ensure_stt().submit(Job(row["id"], str(path), rate, dur))
-                self._row_updated(row)
-            except Exception:
-                log.exception("could not log a %s call", source)
-        threading.Thread(target=work, name=f"{source}-log", daemon=True).start()
+                if p is not None and p.exists():
+                    dmr.adopt(r, p)
+                    self.store.delete(ids=[r["id"]])
+            except (OSError, ValueError):
+                log.exception("a DMR call could not be moved")      # it stays, and the next start tries again
 
     def attach_tetra(self, tetra_app) -> None:
         """Called once by ``cli.make_apps``.  The TETRA tab owns the transcription of TETRA calls; it just uses this app's log
         and its single Whisper service (``self._ensure_stt``), so a call is never transcribed twice and the rows
-        (``source=tetra``) also show up here."""
+        (``source=tetra``) are only shown there."""
         self._tetra = tetra_app
         tetra_app.attach_transcription(lambda: self.store, self._ensure_stt, self)
 
     def _row_updated(self, row) -> None:
-        if row is not None:
+        if row is not None and row["source"] == OWN:
             self._push({"type": "row", "row": row})
 
     # ------------------------------------------------------------ lifecycle
@@ -380,6 +388,8 @@ class ScannerApp(SdrApp):
         t, v = self._stats_cache
         if time.monotonic() - t > 4.0 or not v:
             v = self.store.stats()
+            if self._dmr is not None:
+                v["bytes"] += self._dmr.bytes()       # the limit of disk is one for all
             self._stats_cache = (time.monotonic(), v)
         return v
 
@@ -456,13 +466,21 @@ class ScannerApp(SdrApp):
             r.add_static("/static/", STATIC_DIR, follow_symlinks=False)
         return app
 
-    # ---- retention: also while not scanning (DMR and TETRA calls land in this log too)
+    # ---- retention: also while not scanning (TETRA calls are in this store too, and the limit of disk is also that of DMR)
     async def _expiry_ctx(self, _app):
+        used = lambda: self._store is not None or ((self.base_dir and Path(self.base_dir)) or default_base(self.demo)).joinpath("scanner.sqlite").exists()
+
         async def loop():
+            try:
+                if self._dmr is not None and used():
+                    _ = self.store
+                    await asyncio.get_running_loop().run_in_executor(None, self._adopt_dmr)
+            except Exception:
+                log.exception("the DMR calls could not be moved")
             while True:
                 await asyncio.sleep(EXPIRY_PERIOD)
                 try:
-                    if self._store is not None or ((self.base_dir and Path(self.base_dir)) or default_base(self.demo)).joinpath("scanner.sqlite").exists():
+                    if used() or self._dmr is not None and self._dmr.plain():
                         await self.expire()
                 except Exception:
                     log.exception("retention purge failed")
@@ -479,12 +497,23 @@ class ScannerApp(SdrApp):
         """Apply the retention now and tell the open pages if something went."""
         store = self.store
         r = self.cfg["retention"]
-        n = await asyncio.get_running_loop().run_in_executor(None, lambda: store.purge(r["days"], r["max_gb"] * 1e9, sources=r.get("sources")))
+        n = await asyncio.get_running_loop().run_in_executor(None, lambda: store.purge(r["days"], sources=r.get("sources")) + self._fit(r["max_gb"] * 1e9))
         if n:
             self._stats_cache = (0.0, {})
             self._push_now(json.dumps({"type": "purged", "removed": n}))
             self._gone(n)
         return n
+
+    def _fit(self, limit: float) -> int:
+        """Erase the oldest recordings of any application until all of them fit in ``limit`` bytes (0 = no limit)."""
+        rows = [(*r, self.store.delete) for r in self.store.plain()] + [(*r, self._dmr.discard) for r in (self._dmr.plain() if self._dmr else ())]
+        over, gone = sum(r[1] for r in rows) - limit if limit else 0, {}
+        for _t, size, rid, erase in sorted(rows, key=lambda r: r[0]):
+            if over <= 0:
+                break
+            over -= size
+            gone.setdefault(erase, []).append(rid)
+        return sum(erase(ids) for erase, ids in gone.items())
 
     async def _index(self, request):
         f = STATIC_DIR / "index.html"
@@ -538,7 +567,7 @@ class ScannerApp(SdrApp):
         return web.json_response(self._config_payload())
 
     def _filters(self, request) -> dict:
-        return {k: v for k, v in request.query.items() if k not in ("limit", "offset", "order")}
+        return {**{k: v for k, v in request.query.items() if k not in ("limit", "offset", "order")}, "source": OWN}
 
     async def _api_log(self, request):
         q = request.query
@@ -550,7 +579,7 @@ class ScannerApp(SdrApp):
 
         def work():
             rows, total = self.store.query(flt, limit, offset, q.get("order", "desc"))
-            bands = self.store.distinct_extra("band", {k: v for k, v in flt.items() if k not in ("band", "source")})
+            bands = self.store.distinct_extra("band", {k: v for k, v in flt.items() if k != "band"})
             return rows, total, bands
         rows, total, bands = await asyncio.get_running_loop().run_in_executor(None, work)
         return web.json_response({"rows": rows, "total": total, "limit": limit, "offset": offset, "bands": bands})
@@ -561,14 +590,18 @@ class ScannerApp(SdrApp):
         except ValueError:
             raise web.HTTPBadRequest(text=json.dumps({"error": "bad id"}), content_type="application/json")
 
+    def _own(self, tid) -> dict | None:
+        row = self.store.get(int(tid))
+        return row if row and row["source"] == OWN else None
+
     async def _api_log_one(self, request):
-        row = self.store.get(self._id(request))
+        row = self._own(self._id(request))
         if row is None:
             return web.json_response({"error": "not found"}, status=404)
         return web.json_response(row)
 
     async def _api_log_delete_one(self, request):
-        n = self.store.delete(ids=[self._id(request)])
+        n = self.store.delete(ids=[i for i in [self._id(request)] if self._own(i)])
         self._gone(n)
         self._stats_cache = (0.0, {})
         return web.json_response({"deleted": n}, status=200 if n else 404)
@@ -577,13 +610,13 @@ class ScannerApp(SdrApp):
         d = await self._json(request)
         if "ids" in d:
             try:
-                n = self.store.delete(ids=[int(i) for i in d["ids"]])
+                n = self.store.delete(ids=[int(i) for i in d["ids"] if self._own(i)])
             except (TypeError, ValueError):
                 return web.json_response({"error": "ids must be integers"}, status=400)
         elif isinstance(d.get("filter"), dict) and d["filter"]:          # an empty filter would delete everything: refuse it
             if str(d["filter"].get("kept", "")) == "1":
                 return web.json_response({"error": "favourites are deleted one by one"}, status=400)
-            n = self.store.delete(flt={**d["filter"], "kept": "0"})          # a bulk delete never takes a ★
+            n = self.store.delete(flt={**d["filter"], "kept": "0", "source": OWN})          # a bulk delete never takes a ★
         else:
             return web.json_response({"error": "give ids or a non-empty filter"}, status=400)
         self._gone(n)
@@ -594,14 +627,14 @@ class ScannerApp(SdrApp):
         d = await self._json(request)
         if not isinstance(d.get("kept"), bool):
             return web.json_response({"error": "kept must be true or false"}, status=400)
-        row = self.store.set_kept(self._id(request), d["kept"])
+        row = self._own(self._id(request)) and self.store.set_kept(self._id(request), d["kept"])
         if row is None:
             return web.json_response({"error": "not found"}, status=404)
         self._row_updated(row)
         return web.json_response(row)
 
     async def _api_audio(self, request):
-        row = self.store.get(self._id(request))
+        row = self._own(self._id(request))
         p = self.store.abs(row["path"]) if row else None
         if p is None or not p.exists():
             return web.json_response({"error": "no audio"}, status=404)
@@ -619,7 +652,7 @@ class ScannerApp(SdrApp):
     async def _api_transcribe(self, request):
         d = await self._json(request)
         stt = self._ensure_stt()
-        rows = self.store.pending() if d.get("pending") else [r for r in (self.store.get(int(i)) for i in d.get("ids", [])) if r]
+        rows = [r for r in self.store.pending() if r["source"] == OWN] if d.get("pending") else [r for r in map(self._own, d.get("ids", [])) if r]
         n = 0
         for r in rows:
             p = self.store.abs(r["path"])

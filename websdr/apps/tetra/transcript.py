@@ -3,14 +3,14 @@
 Every finished, non-encrypted talk-spurt of the TETRA hub is saved as an 8 kHz WAV, logged (source ``tetra``: time, talkgroup
 GSSI, talker ISSI, timeslot, carrier, duration) and transcribed by the SAME Whisper service the scanner uses (one model in
 memory, one bounded queue: ``websdr.apps.scanner.stt.SttService``).  The TETRA tab owns this: the scanner no longer reads the
-hub, it only shows these rows (same store, ``source=tetra``) and cannot transcribe a call twice.  Encrypted calls are logged
+hub and does not show these rows (same store, ``source=tetra``).  Encrypted calls are logged
 without audio or text.
 
 The hub is only read through its public API (``channel_ids``, ``buffer(ch).timeline``, ``segment_audio``).
 HTTP (mounted under ``/tetra/``): ``GET api/transcript`` (filters ``q group channel since limit offset``) -> {rows, total, groups,
 state}; ``GET api/transcript/state``; ``POST api/transcript/enable`` {enabled}; ``POST api/transcript/retry``;
 ``POST api/transcript/settings`` {keep_min: minutes the saved calls last, 0 = for ever, null = as the scanner}: the one time of the
-recordings, their text and the time bars; ``POST api/transcript/keep/<id>`` {kept};
+recordings, their text and the time bars; ``POST api/transcript/keep/<id>`` {kept}; ``POST api/transcript/delete/<id>``;
 ``GET api/transcript/audio/<id>.wav``; ``GET api/transcript/export.csv|json``; ``GET api/transcript/ws`` (live: {type: "row", row} and
 {type: "state", ...})."""
 from __future__ import annotations
@@ -311,6 +311,7 @@ class TetraTranscript:
         r.add_post("/api/transcript/retry", self._api_retry)
         r.add_post("/api/transcript/settings", self._api_settings)
         r.add_post("/api/transcript/keep/{id}", self._api_keep)
+        r.add_post("/api/transcript/delete/{id}", self._api_delete)
         r.add_get("/api/transcript/audio/{id}.wav", self._api_audio)
         r.add_get("/api/transcript/export.csv", self._api_csv)
         r.add_get("/api/transcript/export.json", self._api_json)
@@ -377,6 +378,20 @@ class TetraTranscript:
         row = store.set_kept(tid, d["kept"])
         self._notify(row)
         return web.json_response(row)
+
+    async def _api_delete(self, request):
+        """One call, its text and its audio, also if it is a ★."""
+        store = self.get_store()
+        try:
+            row = store.get(int(request.match_info["id"]))
+        except ValueError:
+            row = None
+        if row is None or row.get("source") != "tetra":
+            return web.json_response({"error": "not found"}, status=404)
+        n = await self._in_thread(lambda: store.delete(ids=[row["id"]]))
+        if self.log_app is not None:
+            self.log_app._gone(n)
+        return web.json_response({"deleted": n})
 
     async def _api_retry(self, request):
         store = self.get_store()

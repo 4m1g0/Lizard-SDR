@@ -33,6 +33,7 @@ function connect() {
   S.ws = ws;
   ws.onopen = () => {
     S.retry = 0; setConn(true);
+    if (speed() !== 1) send({ type: 'speed', speed: speed() });
     S.gen = 0;                                   // the server counts from the beginning for each connection: the old number would discard all the sound
     const p = S.state && S.state.player;         // it was connected before: go on with the same channel
     if (!p) return;
@@ -278,7 +279,7 @@ function drawTimeline() {
   g.fillStyle = '#4cc2ff'; g.fillRect(w - 2, 0, 2, h);          // "now" edge
   const p = S.state.player;
   if (!p || !p.channel) return;
-  const cur = p.cursor + (p.playing && !p.paused ? Math.min(1.2, Date.now() / 1000 - S.stateAt) : 0);       // goes on between states
+  const cur = p.cursor + (p.playing && !p.paused ? Math.min(1.2, Date.now() / 1000 - S.stateAt) * (p.fast ? p.speed : 1) : 0);       // goes on between states
   if (cur > t0 && cur <= now + 1) {
     const x = X(cur);
     g.fillStyle = p.channel === 'ALL' ? '#fff' : color(p.channel);
@@ -307,16 +308,26 @@ function timelineClick(e) {
 }
 
 /* ---------- player ---------- */
+// One speed for the channels and for the recordings of the Transcript, shared with the players of the other applications.
+const speed = () => +$('bSpeed').value || 1;
+function setSpeed() { const a = $('trAudio'); a.defaultPlaybackRate = a.playbackRate = speed(); }
+try { $('bSpeed').value = localStorage.getItem('sdr.speed') || '1'; } catch (e) { /* private mode */ }
+if (!$('bSpeed').value) $('bSpeed').value = '1';
+setSpeed();
+$('bSpeed').onchange = () => { setSpeed(); send({ type: 'speed', speed: speed() }); try { localStorage.setItem('sdr.speed', $('bSpeed').value); } catch (e) { /* private mode */ } };
 function renderPlayer(m) {
   const p = m.player || {};
   const ch = p.channel && findCh(m, p.channel);
-  $('plTitle').textContent = ch ? `${p.paused ? '⏸' : '▶'} ${ch.label || ch.id}` : 'Not playing';
+  const who = (p.heard || []).filter((h) => h.group || h.talker).map((h) => `${p.channel === 'ALL' ? h.channel + ' ' : ''}${[h.group, h.talker].map((x) => x ?? '?').join(' ← ')}`).join(' · ');
+  $('plTitle').textContent = ch ? `${p.paused ? '⏸' : '▶'} ${ch.label || ch.id}${who ? ' · ' + who : ''}` : 'Not playing';
+  $('plTitle').title = who ? 'Group ← radio that talks' : '';
   const sub = $('plSub');
   if (!ch) { sub.textContent = 'Pick a channel and press “Listen”'; sub.classList.remove('behind'); }
   else if (p.behind < 1.5) { sub.textContent = p.playing ? 'Live' : 'Live · waiting for audio…'; sub.classList.remove('behind'); }
-  else { sub.textContent = `${fmtDur(p.behind)} behind live`; sub.classList.add('behind'); }
-  $('bPause').textContent = p.paused ? '▶ Resume' : '⏸ Pause';
-  for (const id of ['bBack30', 'bBack10', 'bPause', 'bLive', 'bStop']) $(id).disabled = !ch;
+  else { sub.textContent = `${fmtClock(p.cursor)} · ${fmtDur(p.behind)} behind live`; sub.classList.add('behind'); }
+  const pause = p.paused ? '▶<span> Resume</span>' : '⏸<span> Pause</span>';
+  if (S.pauseHtml !== pause) { S.pauseHtml = $('bPause').innerHTML = pause; $('bPause').setAttribute('aria-label', p.paused ? 'Resume' : 'Pause'); }
+  for (const id of ['bPrev', 'bBack10', 'bPause', 'bFwd10', 'bNext', 'bLive', 'bStop']) $(id).disabled = !ch;
   if (document.activeElement !== $('autoSec')) $('autoSec').value = p.auto_silence || 5;
   $('autoOn').checked = !!p.auto;
 }
@@ -402,7 +413,9 @@ function autoEnableAudio() {
 }
 addEventListener('load', () => setTimeout(autoEnableAudio));          // after the shell has put its mixer and its background player in this page
 $('bBack10').onclick = () => send({ type: 'back', seconds: 10 });
-$('bBack30').onclick = () => send({ type: 'back', seconds: 30 });
+$('bFwd10').onclick = () => send({ type: 'back', seconds: -10 });
+$('bPrev').onclick = () => send({ type: 'step', direction: -1 });
+$('bNext').onclick = () => send({ type: 'step', direction: 1 });
 $('bLive').onclick = () => send({ type: 'live' });
 $('bStop').onclick = () => send({ type: 'stop' });
 $('bPause').onclick = () => send({ type: 'pause', paused: !(S.state && S.state.player && S.state.player.paused) });

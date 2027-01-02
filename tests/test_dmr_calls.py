@@ -193,7 +193,7 @@ def test_http():
                 if r.type == WSMsgType.TEXT and (v := json.loads(r.data))["type"] == kind:
                     return v
         first = await until("recordings")
-        assert first["recordings"] == [] and first["record"] and first["minutes"] == 30 and first["lengths"] == [10, 30, 60, 120]
+        assert first["recordings"] == [] and first["record"] and first["minutes"] == 30 and first["lengths"] == list(K.LENGTHS)
         rid = await asyncio.get_running_loop().run_in_executor(None, add, app.store, time.time())
         assert (await until("recording"))["recording"]["id"] == rid           # an open page learns of it without reloading
         r = await c.get(f"/dmr/api/recordings/{rid}.wav", headers={"Range": "bytes=0-3"})

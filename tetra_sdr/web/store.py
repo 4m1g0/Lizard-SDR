@@ -184,6 +184,12 @@ class ChannelBuffer:
                 return pcm, s.start + (off + take) / SAMPLE_RATE
             return None, cursor
 
+    def at(self, t: float) -> dict | None:
+        """Who talks in what is heard at ``t`` (also just after the end: the cursor is there while the last piece sounds)."""
+        with self._lock:
+            i = bisect.bisect_right(self._segs, t, key=lambda s: s.start)
+            return next((s.call for s in reversed(self._segs[max(0, i - 3):i]) if s.audible and t <= s.end + 0.3), None)
+
     def live_end(self) -> float:
         with self._lock:
             ends = [s.end for s in self._segs if s.audible]

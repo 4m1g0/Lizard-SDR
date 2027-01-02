@@ -5,7 +5,7 @@ with one click (see below).
 
 Scans a list of channels (or sweeps a range), stops on every transmission, demodulates and records it, transcribes the
 speech with a **local** OpenAI Whisper model and keeps a searchable log: local time, frequency, mode, duration, signal level and
-transcript, without touching anything. It also logs DMR calls.
+transcript, without touching anything. DMR calls are not here but in the DMR application.
 
 > **Legal note.** Listening to and recording radio traffic is regulated. Comply with the law where you are. Emergency services
 > and private communications are protected in most jurisdictions, and recording or transcribing them may be illegal even if
@@ -32,7 +32,7 @@ transcript, without touching anything. It also logs DMR calls.
   **Lock out** (never stop on this frequency again) and **Listen live** (hear the recording as it happens).
 * **Transmissions** (the feed next to it): time, label and band, frequency / mode / duration, and the text. Search words, filter by band,
   *speech only* hides recordings without recognisable speech, *autoplay* plays new ones. **Click a row (or press Enter) to play it** inline;
-  buttons on the row: play, save the audio file (and share it, where the browser can), lock out, transcribe again, delete. DMR calls appear here too (marked DMR).
+  buttons on the row: play, save the audio file (and share it, where the browser can), lock out, transcribe again, delete.
 * **Log tab**: the same rows with server-side search (words in the transcript, band, days, only with text), pagination, export CSV / JSON of
   the filtered rows, *Transcribe pending* and *Delete matching*.
 * **Settings tab** is only for what is yours: a compact table of **custom entries** (single frequency, or from / to / step; mode, bandwidth,
@@ -113,7 +113,7 @@ its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional), and `s
 it; its own ✕ deletes it after asking. Removing the ★ starts its age again. Recordings that existed before this version count their age from the first
 start of the new one, so none vanishes on upgrading. Expired recordings lose audio and text. The limits are applied every 30 s while the server runs,
 when the choice changes and with *Apply retention now*; in `settings.json` the time is `retention.days` (may be a fraction);
-`retention.sources` = `{"<source>": days}` gives the calls of one decoder (the `source` of the row, e.g. `dmr`) a time of their own, `null` removes it.
+`retention.sources` = `{"<source>": days}` gives the calls of one decoder (the `source` of the row) a time of their own, `null` removes it.
 Deleting a row deletes its WAV. Nothing is created on disk until the app is used.
 
 ## Transcription
@@ -180,7 +180,7 @@ Screenshots (demo): `img/scanner-feed.png`, `img/scanner-log.png`, `img/scanner-
 `WEBSDR_SCANNER_DEMO_SPEED=3` shortens the pauses between transmissions.
 
 ## API
-`GET api/status`, `GET/POST api/config` (returns the config, preset metadata with per-band cycle time, and the cycle estimate), `GET api/log` (`q freq_min freq_max freq tol day_from day_to min_conf source status with_text
+`GET api/status`, `GET/POST api/config` (returns the config, preset metadata with per-band cycle time, and the cycle estimate), `GET api/log` (`q freq_min freq_max freq tol day_from day_to min_conf status with_text
 limit offset order`), `GET api/log/<id>`, `GET api/audio/<id>.wav`, `DELETE api/log/<id>`, `POST api/log/<id>/keep {kept}`, `POST api/log/delete {ids | filter}`,
 `GET api/export.csv|json`, `POST api/transcribe {ids | pending}`, `GET api/stt`, `POST api/start|stop|purge`. WebSocket commands: `pause`, `resume`, `skip`, `monitor`, `lockout`. WebSocket protocol:
 header of `websdr/apps/scanner/app.py`.

@@ -2,11 +2,15 @@
 
 One ``CallStore`` is shared by ``dmr`` and its clones.  The capture thread only puts a finished call in a queue; a thread of the store
 writes ``<id>.wav`` and ``<id>.json`` (both as ``.part`` first) and erases what is too old.  Demo: a temporary folder, settings in memory.
+
+What is said is written down by the speech recognition that the applications share (``transcribe``, given by the scanner): for it this is a
+log like its own, with the same few methods (``get``, ``set_status``, ``update_stt``, ``abs``, ``pending``), and nothing of DMR is in the other.
 """
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -22,9 +26,9 @@ from ..scanner.store import WavWriter
 log = logging.getLogger("websdr.dmr")
 
 RATE = 8000
-LENGTHS = (10, 30, 60, 120)                   # minutes a call is kept unless it has a ★
-MAX_BYTES = 300_000_000                       # of those that are not kept: more than five hours
-MAX_CALLS = 3000
+LENGTHS = (10, 30, 60, 120, 720, 1440, 43200, 0)      # minutes a call is kept unless it has a ★; 0 = until it is erased
+MAX_BYTES = 300_000_000                       # of those that are not kept, when nobody else sets the limit of disk (``common_limit``)
+MAX_CALLS = 10_000
 MAX_SECONDS = 1800                            # of one call: a transmitter that never stops must not fill the disk
 PRUNE_SECONDS = 15.0
 MAX_NAME = 40
@@ -34,6 +38,7 @@ _KEY = re.compile(r"[gr] [0-9]{1,8}")         # "g <talkgroup>" or "r <radio>"; 
 _OURS = re.compile(_ID.pattern + r"\.(wav|json)")
 _FIELDS = ("slot", "cc", "mode", "freq_hz", "t_start", "duration", "group", "dst", "src", "alias", "emergency", "broadcast", "late_entry",
            "gps", "ber", "level_db", "offset_hz")
+_STT = {"text": "", "confidence": None, "language": "", "stt_status": "", "stt_reason": ""}
 
 
 def _size(rec: dict) -> int:
@@ -48,6 +53,8 @@ class CallStore:
         self._recs: dict[str, dict] = {}
         self._played: dict[str, float] = {}   # until when somebody may still be hearing it
         self._lock = threading.RLock()
+        self.transcribe = None                # called with the row of a new recording, in the thread of the store
+        self.common_limit = False             # the limit of disk is that of all the applications: who sets it calls ``discard``
         self._jobs: queue.Queue = queue.Queue(maxsize=64)
         self._thread: threading.Thread | None = None
         if not demo:
@@ -85,8 +92,11 @@ class CallStore:
                 try:
                     d = json.loads(p.read_text(encoding="utf-8"))
                     rec = {**{k: d.get(k) for k in _FIELDS}, "id": p.stem, "kept": d.get("kept") is True, "heard": d.get("heard") is True,
+                           **{k: d[k] if isinstance(d.get(k), (str, int, float)) else v for k, v in _STT.items()},
                            "audio_s": round((p.with_suffix(".wav").stat().st_size - 44) / (RATE * 2), 2)}
                     rec["t_start"], rec["duration"] = float(rec["t_start"]), float(rec["duration"] or 0)
+                    if rec["stt_status"] == "pending":       # the server stopped before its turn: with those that wait for the model
+                        rec["stt_status"] = "unavailable"
                     self._recs[p.stem] = rec
                 except (OSError, ValueError, TypeError, AttributeError):
                     p.unlink(missing_ok=True)
@@ -177,19 +187,124 @@ class CallStore:
         except OSError:
             w.abort()
             raise
-        rec = {**{k: call.get(k) for k in _FIELDS}, "id": rid, "kept": False, "heard": heard, "audio_s": round(w.seconds, 2)}
+        rec = {**{k: call.get(k) for k in _FIELDS}, "id": rid, "kept": False, "heard": heard, "audio_s": round(w.seconds, 2), **_STT}
+        ask = self.transcribe if w.seconds >= 1 else None
+        if ask is not None:
+            rec["stt_status"] = "pending"
         with self._lock:
             self._save(rec)
             self._recs[rid] = rec
             self.error = None
             self._emit({"type": "recording", "recording": dict(rec)}, self._book_msg())
+        if ask is not None:
+            ask(self.get(rid))
+
+    def adopt(self, row: dict, wav: Path) -> None:
+        """A call that an earlier version kept in the log of the scanner, with its text."""
+        self.open()
+        x, t = row.get("extra") or {}, float(row["t_start"])
+        rid = f"{max(0, int(t * 1000))}_{2 if x.get('slot') == 2 else 1}"
+        with self._lock:
+            if rid in self._recs:                 # its own recording is still here: only the text was missing
+                self._change(rid, **{k: row.get(k) or v for k, v in _STT.items()}, kept=self._recs[rid]["kept"] or bool(row["kept"]))
+                return
+        src = x.get("talker")
+        pcm = np.frombuffer(wav.read_bytes()[44:], "<i2")
+        self._folder.mkdir(parents=True, exist_ok=True)
+        w = WavWriter(self._folder / f"{rid}.wav", int(row["rate"]))
+        w.write(pcm)
+        w.close()
+        rec = {**dict.fromkeys(_FIELDS), "slot": 2 if x.get("slot") == 2 else 1, "cc": x.get("cc"), "freq_hz": row["freq_hz"], "t_start": t,
+               "duration": row["duration_s"], "group": x.get("group") is not None, "dst": x.get("group"), "src": src, "id": rid,
+               "kept": bool(row["kept"]), "heard": True, "audio_s": round(w.seconds, 2), **{k: row.get(k) or v for k, v in _STT.items()}}
+        with self._lock:
+            self._save(rec)
+            self._recs[rid] = rec
+            self._emit({"type": "recording", "recording": dict(rec)}, self._book_msg())
+
+    # ------------------------------------------------------------ what the speech recognition and Telegram ask of a log
+    @property
+    def base(self) -> Path:
+        self.open()
+        return Path(self._folder)
+
+    def abs(self, name: str) -> Path | None:
+        return self.path(name[:-4]) if name.endswith(".wav") else None
+
+    def get(self, rid: str) -> dict | None:
+        self.open()
+        with self._lock:
+            r = self._recs.get(rid)
+            if r is None:
+                return None
+            names = self._keep.get()["names"]
+            who = names.get(f"r {r['src']}") or r["alias"] or names.get(f"a {r['src']}") or r["src"]
+            to = names.get(f"g {r['dst']}") if r["group"] else None
+            return {**{k: r[k] for k in _STT}, "id": rid, "source": "dmr", "mode": "dmr", "path": f"{rid}.wav", "rate": RATE, "t_start": r["t_start"],
+                    "t_end": r["t_start"] + max(r["duration"], r["audio_s"]), "duration_s": r["audio_s"], "freq_hz": r["freq_hz"], "kept": r["kept"],
+                    "label": f"{'TG' if r['group'] else 'to'} {r['dst']}{f' {to}' if to else ''} · from {who}",
+                    "extra": {"group": r["dst"] if r["group"] else None, "talker": r["src"], "slot": r["slot"], "cc": r["cc"]}}
+
+    def _change(self, rid: str, **values) -> None:
+        self.open()
+        with self._lock:
+            rec = self._recs.get(rid)
+            if rec is None:
+                return                            # erased meanwhile
+            rec.update(values)
+            try:
+                self._save(rec)
+            except OSError as e:
+                self._failed(e)
+            self._emit({"type": "recording", "recording": dict(rec)})
+
+    def set_status(self, rid: str, status: str, reason: str = "") -> None:
+        self._change(rid, stt_status=status, stt_reason=reason)
+
+    def update_stt(self, rid: str, *, text: str = "", confidence=None, no_speech=None, language: str = "", status: str, reason: str = "",
+                   ms=None) -> dict | None:
+        self._change(rid, text=text, confidence=confidence, language=language, stt_status=status, stt_reason=reason)
+        return self.get(rid)
+
+    def pending(self, limit: int = 200) -> list[dict]:
+        with self._lock:
+            ids = [r["id"] for r in self.list() if r["stt_status"] in ("pending", "unavailable", "dropped")]
+        return [self.get(i) for i in ids[:limit]]
+
+    def retry(self, rid: str) -> bool:
+        """Write down again what is said in it."""
+        if self.transcribe is None or self.path(rid) is None:
+            return False
+        self.set_status(rid, "pending")
+        self.transcribe(self.get(rid))
+        return True
+
+    # ---- the limit of disk that all the applications share
+    def plain(self) -> list[tuple[float, int, str]]:
+        """(when, bytes, id) of what may be erased to make room."""
+        self.open()
+        with self._lock:
+            now = self.clock()
+            return [(r["t_start"], _size(r), r["id"]) for r in self._recs.values() if not r["kept"] and self._played.get(r["id"], 0) <= now]
+
+    def discard(self, ids: list[str]) -> int:
+        with self._lock:
+            ids = [i for i in ids if i in self._recs]
+            self._erase(ids)
+        return len(ids)
+
+    def bytes(self) -> int:
+        self.open()
+        with self._lock:
+            return sum(_size(r) for r in self._recs.values())
 
     # ------------------------------------------------------------ what is kept
     def prune(self) -> int:
         """Erase what is not a favourite and is too old, too many or, oldest first, too big."""
         with self._lock:
             now = self.clock()
-            old = now - self._keep.get()["minutes"] * 60
+            minutes = self._keep.get()["minutes"]
+            old = now - minutes * 60 if minutes else -math.inf
             self._played = {k: t for k, t in self._played.items() if t > now}
             total, gone = 0, []
             plain = sorted((r for r in self._recs.values() if not r["kept"]), key=lambda r: r["t_start"], reverse=True)
@@ -197,7 +312,7 @@ class CallStore:
                 total += _size(r)
                 if r["id"] in self._played:
                     continue
-                if r["t_start"] + max(r["duration"], r["audio_s"]) < old or i >= MAX_CALLS or total > MAX_BYTES:
+                if r["t_start"] + max(r["duration"], r["audio_s"]) < old or i >= MAX_CALLS or not self.common_limit and total > MAX_BYTES:
                     gone.append(r["id"])
             self._erase(gone)
         return len(gone)

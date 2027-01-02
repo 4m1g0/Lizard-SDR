@@ -401,7 +401,7 @@ def test_snapshot_shape_and_active_flag():
     assert s["net"]["synced"] and s["net"]["mcc"] == 214 and s["net"]["carrier"] == "400.000 MHz"
     assert set(s["net"]) >= {"mode", "mnc", "cc", "la", "freq_hz", "encryption", "bursts_ok", "bursts_bad",
                              "traffic_slots", "freq_error_hz", "source", "carrier"}
-    assert set(s["player"]) == {"channel", "cursor", "behind", "playing", "paused", "auto", "auto_silence"}
+    assert set(s["player"]) == {"channel", "cursor", "behind", "playing", "paused", "auto", "auto_silence", "speed", "fast", "heard"}
     ch = s["channels"][0]
     assert set(ch) == {"id", "label", "active", "call", "live_end", "unheard", "cursor", "segments"}
     assert ch["active"] is True
@@ -547,3 +547,93 @@ def test_the_list_has_all_that_is_kept():
             break
         before = p["calls"][-1]["t"]
     assert seen == list(range(1499, -1, -1)) and len(hub.snapshot(hub.new_listener())["calls"]) == 30
+
+
+# ---------------------------------------------------------------- faster, and from call to call
+def voice(seconds, f0=120.0):
+    t = np.arange(int(seconds * R)) / R
+    return (6000 * sum(np.sin(2 * np.pi * f0 * k * t) / k for k in range(1, 6))).astype(np.int16)
+
+
+def pitch(x):
+    x = x.astype(float) - x.mean()
+    ac = np.correlate(x, x, "full")[len(x) - 1:]
+    return R / (40 + int(np.argmax(ac[40:160])))
+
+
+def test_faster_speech_is_shorter_with_the_same_pitch_whatever_the_pieces():
+    from tetra_sdr.web.stretch import Stretcher
+    for f0 in (90.0, 200.0):
+        x = voice(4.0, f0)
+        for speed in (1.5, 2.0, 3.0):
+            got = []
+            for size in (800, 333):
+                s = Stretcher(speed)
+                got.append(np.concatenate([s.feed(x[i:i + size]) for i in range(0, len(x), size)] + [s.flush()]))
+            assert np.array_equal(*got)
+            y = got[0]
+            assert abs(len(y) - len(x) / speed) < 0.06 * R
+            assert abs(pitch(y[2000:6000]) - f0) < 0.03 * f0
+            assert 0.9 < np.std(y[1000:-1000]) / np.std(x) < 1.1                   # no holes nor echoes
+            assert np.abs(np.diff(y.astype(float))).max() < 1.3 * np.abs(np.diff(x.astype(float))).max()      # no clicks
+    s = Stretcher(2.0)
+    assert np.array_equal(np.concatenate([s.feed(x[:100]), s.flush()]), x[:100])   # too little: as it is
+    assert not s.feed(np.zeros(0)).size and not s.flush().size
+
+
+def played(chunks):
+    return sum(len(c[2]) for c in chunks) / R
+
+
+@pytest.mark.parametrize("ch", ["TS1", "ALL"])
+def test_it_goes_faster_until_it_reaches_what_is_live(ch):
+    hub, clock = make()
+    lis = hub.new_listener()
+    t0 = clock()
+    hub.publish_audio(1, "a", t0, voice(20.0), final=True)
+    clock.t = t0 + 30
+    lis.seek(ch, t0)
+    with pytest.raises(ValueError):
+        lis.set_speed(4)
+    lis.set_speed(2.0)
+    out = drive(hub, lis, clock, 5.0)
+    assert 9.0 < lis.cursor(ch) - t0 < 12.0 and hub.snapshot(lis)["player"]["fast"]
+    was = lis.cursor(ch)
+    lis.set_paused(True)                                                     # what was sent and not heard is heard again, counted at its speed
+    assert 0.3 < was - lis.cursor(ch) < 1.2
+    lis.set_paused(False)
+    out += drive(hub, lis, clock, 8.0)
+    p = hub.snapshot(lis)["player"]
+    assert abs(lis.cursor(ch) - (t0 + 20)) < 0.01 and not p["fast"] and p["speed"] == 2.0
+    assert 10.5 < played(out) < 12.5                                         # 20 s at twice the speed, the last ones at their own
+    now = clock()                                                            # and what arrives now is not hurried
+    live = drive(hub, lis, clock, 8.0, feed=lambda t: hub.publish_audio(1, "b", now, voice(0.1)) if t < now + 5.05 else None)
+    assert abs(played(live) - 5.0) < 0.11
+
+
+def test_from_call_to_call_and_who_is_heard():
+    hub, clock = make()
+    lis = hub.new_listener()
+    t0 = clock()
+    for tn, at, who in ((1, 0, 11), (1, 20, 12), (2, 30, 13), (1, 40, 14)):
+        hub.publish_audio(tn, f"s{at}", t0 + at, voice(5.0), final=True, call={"call_id": at, "group": 9, "talker": who, "encrypted": False})
+    hub.publish_audio(1, "enc", t0 + 50, None, ok=False, duration=3.0, final=True, call={"call_id": 99, "group": 9, "talker": 1, "encrypted": True})
+    clock.t = t0 + 60
+    lis.step(1)                                                              # nothing selected: nothing happens
+    lis.seek("TS1", t0)
+    at = lambda: round(lis.cursor(lis.current) - t0, 2)
+    def go(direction):
+        lis.step(direction)
+        return at()
+    assert [go(1), go(1)] == [20, 40] and hub.snapshot(lis)["player"]["heard"] == [{"channel": "TS1", "group": 9, "talker": 14}]
+    assert go(1) == 45                                                       # after the last one: live
+    assert [go(-1), go(-1), go(-1), go(-1)] == [40, 20, 0, 0]
+    lis.seek("TS1", t0 + 23)
+    assert go(-1) == 20                                                      # first the beginning of the one that is heard
+    lis.seek("ALL", t0 + 21)
+    assert go(1) == 30 and hub.snapshot(lis)["player"]["heard"][0]["talker"] == 13
+    lis.seek("TS1", t0 + 1)
+    lis.back(-2)
+    assert at() == 3
+    lis.back(-1000)
+    assert at() == 45
