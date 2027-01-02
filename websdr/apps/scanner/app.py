@@ -79,7 +79,7 @@ class ScannerApp(SdrApp):
         self._tetra = None
         self.cfg: dict = copy.deepcopy(chmod.DEFAULT_CONFIG)
         self._cfg_loaded = False
-        self.on_purged: list = []                    # called with the number of rows that the retention removed
+        self.on_purged: list = []                    # called with the number of rows that were removed
         self.engine: ScanEngine | None = None
         self.units: list[Unit] = []
         self._thread: threading.Thread | None = None
@@ -470,6 +470,11 @@ class ScannerApp(SdrApp):
         yield
         task.cancel()
 
+    def _gone(self, n: int) -> None:
+        if n:
+            for f in self.on_purged:
+                f(n)
+
     async def expire(self) -> int:
         """Apply the retention now and tell the open pages if something went."""
         store = self.store
@@ -478,8 +483,7 @@ class ScannerApp(SdrApp):
         if n:
             self._stats_cache = (0.0, {})
             self._push_now(json.dumps({"type": "purged", "removed": n}))
-            for f in self.on_purged:
-                f(n)
+            self._gone(n)
         return n
 
     async def _index(self, request):
@@ -565,6 +569,7 @@ class ScannerApp(SdrApp):
 
     async def _api_log_delete_one(self, request):
         n = self.store.delete(ids=[self._id(request)])
+        self._gone(n)
         self._stats_cache = (0.0, {})
         return web.json_response({"deleted": n}, status=200 if n else 404)
 
@@ -581,6 +586,7 @@ class ScannerApp(SdrApp):
             n = self.store.delete(flt={**d["filter"], "kept": "0"})          # a bulk delete never takes a ★
         else:
             return web.json_response({"error": "give ids or a non-empty filter"}, status=400)
+        self._gone(n)
         self._stats_cache = (0.0, {})
         return web.json_response({"deleted": n})
 
