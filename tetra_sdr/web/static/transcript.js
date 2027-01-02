@@ -177,6 +177,7 @@
     const r = await fetch(url('/enable'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: e.target.checked }) });
     if (r.ok) setState(await r.json());
   });
+  if (parent !== window && parent.openSpeech) { $('trSpeech').classList.remove('hidden'); $('trSpeech').onclick = () => parent.openSpeech(); }      // in the top bar of the shell
   let qt = null;
   $('trQ').addEventListener('input', (e) => { T.q = e.target.value.trim(); clearTimeout(qt); qt = setTimeout(() => load(), 250); });
   $('trGroup').addEventListener('change', (e) => { T.group = e.target.value; load(); });

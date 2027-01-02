@@ -286,3 +286,17 @@ def test_keep_route_expiry_and_bulk_delete_spares_favourites(tmp_path, monkeypat
                 await asyncio.sleep(0.05)
             assert [x["id"] for x in r.app.store.query()[0]] == [rows[0]["id"]]
     asyncio.run(go())
+
+
+def test_shared_speech_settings_and_the_scanner_page_do_not_undo_each_other(tmp_path):
+    """The panel of the shell and the settings of the scanner send each its own part of the same configuration."""
+    async def go():
+        async with Rig(tmp_path) as r:
+            async def post(body):
+                return (await (await r.client.post("/scanner/api/config", json=body)).json())["config"]
+            await post({"stt": {"language": "es", "model": "small", "prompt": "Foso, Bravo uno"}, "retention": {"max_gb": 7}})
+            c = await post({"stt": {"min_conf": 0.3}, "hang_s": 2.5})
+            assert (c["stt"]["language"], c["stt"]["prompt"], c["stt"]["min_conf"], c["retention"]["max_gb"]) == ("es", "Foso, Bravo uno", 0.3, 7)
+            st = await (await r.client.get("/scanner/api/status")).json()
+            assert st["stt"]["models"] and st["stt"]["default_prompt"] and "bytes" in st["stats"]
+    asyncio.run(go())

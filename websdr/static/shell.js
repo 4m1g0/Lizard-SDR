@@ -508,7 +508,8 @@ const closeMenu = () => { $('menu').classList.add('hidden'); $('menu').dataset.k
 function closePanel() { $('devpanel').classList.add('hidden'); $('device').setAttribute('aria-expanded', 'false'); }
 function closeTg() { $('tgpanel').classList.add('hidden'); $('tg').setAttribute('aria-expanded', 'false'); }
 function closeMcp() { $('mcppanel').classList.add('hidden'); $('mcp').setAttribute('aria-expanded', 'false'); }
-function closePopups() { closeMenu(); closePanel(); closeTg(); closeMcp(); }
+function closePopups() { closeMenu(); closePanel(); closeTg(); closeMcp(); closeSpeech(); }
+function closeSpeech() { $('speechpanel').classList.add('hidden'); $('speech').setAttribute('aria-expanded', 'false'); }
 
 async function chooseReceiver(id, want) {
   await attempt(() => api(`api/apps/${id}/device`, { device: want, swap: true }));      // a stopped app is announced by the event
@@ -518,7 +519,7 @@ function openMenu(id, anchor) {
   const a = appById(id), m = $('menu');
   if (!a) return;
   if (!m.classList.contains('hidden') && m.dataset.k === id) { closeMenu(); return; }
-  closePanel(); closeTg(); closeMcp();
+  closePanel(); closeTg(); closeMcp(); closeSpeech();
   const pref = a.device_pref || 'auto', now = a.device || [];
   const item = (attrs, mark, label, note) => `<button class="it" ${attrs}><span class="ck">${mark}</span><span>${label}</span>${note ? `<span class="m">${esc(note)}</span>` : ''}</button>`;
   let h = `<h4>${esc(a.icon || '')} ${esc(a.title)} · receiver</h4>`;
@@ -694,7 +695,7 @@ async function saveTg(d, msg) {
   return r;
 }
 $('tg').onclick = async (e) => {
-  e.stopPropagation(); closeMenu(); closePanel(); closeMcp();
+  e.stopPropagation(); closeMenu(); closePanel(); closeMcp(); closeSpeech();
   if (!$('tgpanel').classList.contains('hidden')) { closeTg(); return; }
   await loadTg(); renderTg();
   $('tgpanel').classList.remove('hidden'); $('tg').setAttribute('aria-expanded', 'true');
@@ -715,6 +716,72 @@ $('tgpanel').onclick = async (e) => {
   }
 };
 loadTg(); setInterval(loadTg, 30000);
+
+/* ------------------------------------------------------------------ speech recognition: one for every application that records */
+const LANGS = { auto: 'detect it each time', es: 'Spanish', en: 'English', ca: 'Catalan', gl: 'Galician', eu: 'Basque', fr: 'French', pt: 'Portuguese' };
+const gb = (x) => `${Math.round(x / 1e7) / 100} GB`;
+function speechNote() {
+  const f = $('speechpanel').querySelector('form');
+  if (!f) return;
+  const mo = S.stt.models.find((x) => x.id === f.elements.model.value);
+  $('sttNote').textContent = (mo ? `${mo.note}. Downloaded once (~${mo.download_mb} MB). ` : '') +
+    (f.elements.language.value === 'auto' ? 'Detecting the language often fails with short calls: choose it if you know it.' : '');
+}
+function speechState() {
+  const t = S.stt, p = t.progress || {}, dl = t.state === 'downloading' && p.total > 0, bad = t.state === 'offline' || t.state === 'error';
+  const name = { ready: 'Ready', idle: 'Not in use yet', loading: 'Loading the model…', downloading: 'Downloading the model…', installing: 'Installing the speech engine…', offline: 'Without the model (trying again)', error: 'There is a problem', disabled: 'Off' }[t.state] || t.state;
+  $('sttState').className = bad ? 'warn' : 'sub';
+  $('sttState').textContent = name + (dl ? ` ${Math.round(100 * p.done / p.total)} % of ${(p.total / 1e6).toFixed(0)} MB` : '') + (t.queued ? ` · ${t.queued} waiting` : '') + (t.dropped ? ` · ${t.dropped} skipped (no time for them)` : '') +
+    (t.rtf != null ? ` · needs ${t.rtf < 0.095 ? t.rtf.toFixed(2) : t.rtf.toFixed(1)} s for each second of voice` : '') + (bad && (t.last_error || p.message) ? `: ${t.last_error || p.message}` : '');
+}
+function renderSpeech(cfg, used) {
+  const c = cfg.stt, models = S.stt.models.map((m) => [m.id, m.id]), langs = Object.entries(LANGS);
+  const pick = (name, list, v) => `<select name="${name}">${(list.some(([k]) => k === v) ? list : [...list, [v, v]]).map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  $('speechpanel').innerHTML = `<div class="ph"><b>Speech recognition</b></div>
+    <p class="sub">Writes down what is said, on this computer, with OpenAI Whisper. It is the same for every application that records voices.</p><form>
+    <label class="ckl"><input name="enabled" type="checkbox" ${c.enabled ? 'checked' : ''}> Transcribe the Auto Scanner and DMR</label>
+    ${appById('tetra') ? '<div class="sub">TETRA has its own switch, in its Transcript.</div>' : ''}
+    <label>Language ${pick('language', langs, c.language)}</label>
+    <label>Model ${pick('model', models, c.model)}</label>
+    <div id="sttNote" class="sub"></div>
+    <label class="col">Words that are usual in what you hear (places, call signs…) <textarea name="prompt" rows="4" maxlength="600" spellcheck="false">${esc(c.prompt || '')}</textarea></label>
+    <button class="btn" type="button" id="sttDefault">Put back the words it came with</button>
+    <details><summary>More</summary>
+      <label>Calls that may wait <input name="queue" type="number" min="1" max="500" value="${c.queue}"></label>
+      <label class="ckl"><input name="allow_download" type="checkbox" ${c.allow_download ? 'checked' : ''}> Download the model when it is needed</label></details>
+    <div id="sttState" class="sub"></div>
+    <div class="ph sep"><b>Disk space for recordings</b></div>
+    <label>At most, in GB (0 = no limit) <input name="max_gb" type="number" min="0" step="0.5" value="${cfg.retention.max_gb}"></label>
+    <div class="sub">${used != null ? `${gb(used)} in use. ` : ''}When it is full the oldest without ★ go first. How long they are kept is chosen in each application.</div>
+    <div class="row"><button class="btn pri">Save</button></div></form>`;
+  speechNote(); speechState();
+}
+async function openSpeech() {
+  closePopups();
+  const r = await attempt(async () => {
+    const [cfg, st] = await Promise.all(['config', 'status'].map((x) => api(`scanner/api/${x}`, null, true)));
+    return { cfg: cfg.config, stt: st.stt, used: st.stats.bytes };
+  });
+  if (!r) return;
+  S.stt = r.stt; renderSpeech(r.cfg, r.used);
+  $('speechpanel').classList.remove('hidden'); $('speech').setAttribute('aria-expanded', 'true');
+}
+window.openSpeech = openSpeech;                                                // the applications have a button for it
+const speechOpen = () => !$('speechpanel').classList.contains('hidden');
+$('speech').onclick = (e) => { e.stopPropagation(); if (speechOpen()) closeSpeech(); else openSpeech(); };
+$('speechpanel').onchange = speechNote;
+$('speechpanel').onclick = (e) => { if (e.target.id === 'sttDefault') e.target.form.elements.prompt.value = S.stt.default_prompt; };
+$('speechpanel').onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const r = await attempt(() => api('scanner/api/config', { retention: { max_gb: +f.max_gb.value }, stt: {
+    enabled: f.enabled.checked, language: f.language.value, model: f.model.value, prompt: f.prompt.value, queue: +f.queue.value, allow_download: f.allow_download.checked } }));
+  if (r) toast('Speech recognition saved.', { ms: 2500 });
+};
+setInterval(async () => {
+  if (!speechOpen() || document.hidden) return;
+  try { S.stt = await api('scanner/api/stt', null, true); if (speechOpen()) speechState(); } catch (e) { /* the page says that it is offline */ }
+}, 2000);
 
 /* ------------------------------------------------------------------ AI assistant (MCP) */
 async function loadMcp() {
@@ -738,7 +805,7 @@ function renderMcp() {
     ${m.calls.length ? `<b>Last calls</b><ul class="calls">${m.calls.slice(0, 8).map((c) => `<li class="${c.ok === false ? 'bad' : ''}" title="${esc(c.error || '')}">${new Date(c.t * 1000).toLocaleTimeString()} ${esc(c.tool)}${c.ok === null ? ' · waiting' : c.ok ? '' : ' · failed'}</li>`).join('')}</ul>` : ''}`;
 }
 $('mcp').onclick = async (e) => {
-  e.stopPropagation(); closeMenu(); closePanel(); closeTg();
+  e.stopPropagation(); closeMenu(); closePanel(); closeTg(); closeSpeech();
   if (!$('mcppanel').classList.contains('hidden')) { closeMcp(); return; }
   await loadMcp(); renderMcp();
   $('mcppanel').classList.remove('hidden'); $('mcp').setAttribute('aria-expanded', 'true');
@@ -758,6 +825,8 @@ loadMcp(); setInterval(loadMcp, 5000);
 /* ------------------------------------------------------------------ state from the server */
 function onState(m) {
   S.apps = m.apps; S.devs = m.devices;
+  $('speech').classList.toggle('hidden', !appById('scanner'));                   // it has the log and the speech recognition of all
+  if (location.hash === '#speech') { history.replaceState(null, '', location.pathname + location.search); openSpeech(); }
   showEvents(m.events);
   S.panes = S.panes.map((id) => (id && appById(id) ? id : null));             // copies closed meanwhile
   if (!S.ready && S.apps.length) {
@@ -807,7 +876,7 @@ $('menu').addEventListener('keydown', (e) => {
   it[(i + (e.key === 'ArrowDown' ? 1 : -1) + it.length) % it.length].focus();
 });
 $('device').onclick = (e) => {
-  e.stopPropagation(); closeMenu(); closeTg(); closeMcp();
+  e.stopPropagation(); closeMenu(); closeTg(); closeMcp(); closeSpeech();
   if (appById('antennas')) {
     api('antennas/api/antennas', null, true).then((r) => { S.antennas = Array.isArray(r) ? r : r.antennas || []; renderDevice(); }, () => { S.antennas = []; });
   }
@@ -825,6 +894,7 @@ document.addEventListener('click', (e) => {
   if (e.target.isConnected && !e.target.closest('#devpanel') && !e.target.closest('#device')) closePanel();
   if (e.target.isConnected && !e.target.closest('#tgpanel') && !e.target.closest('#tg')) closeTg();
   if (e.target.isConnected && !e.target.closest('#mcppanel') && !e.target.closest('#mcp')) closeMcp();
+  if (e.target.isConnected && !e.target.closest('#speechpanel') && !e.target.closest('#speech')) closeSpeech();
 });
 
 const narrow = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)');                                // a phone shows one application at a time
