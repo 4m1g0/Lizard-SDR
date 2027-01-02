@@ -208,6 +208,17 @@ DMAC_MSG = {0: "DM-RESERVED", 1: "DM-SETUP", 2: "DM-SETUP PRES", 3: "DM-CONNECT"
             10: "DM-TX ACCEPT", 11: "DM-PREEMPT", 12: "DM-PRE ACCEPT", 13: "DM-REJECT", 14: "DM-INFO",
             15: "DM-SDS UDATA", 16: "DM-SDS DATA", 17: "DM-SDS ACK", 18: "DM-GW-AVAILABLE"}
 
+MM = {0: "D-OTAR", 1: "D-AUTHENTICATION", 2: "D-CK-CHANGE-DEMAND", 3: "D-DISABLE", 4: "D-ENABLE", 5: "D-LOCATION-UPDATE-ACCEPT",
+      6: "D-LOCATION-UPDATE-COMMAND", 7: "D-LOCATION-UPDATE-REJECT", 9: "D-LOCATION-UPDATE-PROCEEDING",
+      10: "D-ATTACH-DETACH-GROUP-IDENTITY", 11: "D-ATTACH-DETACH-GROUP-IDENTITY-ACK", 12: "D-MM-STATUS", 15: "MM-NOT-SUPPORTED"}
+DMO_CLASS = {2: "2-A", 3: "2-B", 1: "2-C"}         # air interface encryption state of the DMAC-SYNC PDU (EN 300 396-6, table 4.2)
+
+
+def ksg_name(ksg: int) -> str:
+    """Name of an air interface encryption algorithm by its KSG number (TS 100 392-7, table A.73)."""
+    return f"TEA{ksg + 1}" if ksg < 7 else f"proprietary (KSG {ksg})" if ksg > 7 else "reserved (KSG 7)"
+
+
 _TEXT_CODECS = {1: "iso-8859-1", 2: "iso-8859-2", 3: "iso-8859-3", 4: "iso-8859-4", 5: "iso-8859-5",
                 6: "iso-8859-6", 7: "iso-8859-7", 8: "iso-8859-8", 9: "iso-8859-9", 10: "iso-8859-10",
                 11: "iso-8859-13", 12: "iso-8859-14", 13: "iso-8859-15", 14: "cp437", 15: "cp737",
@@ -265,6 +276,9 @@ class MacParser:
             out["sync_pdu_type"] = bits_to_int(bits, 4, 2)
             if out["sync_pdu_type"] == 0:
                 parse_params(bits, 6, DMAC_SYNC_SCH_S, out)
+                if out.get("air_interface_encryption"):        # the 39 reserved bits are then: time variant parameter (29), reserved (1), ...
+                    out["ksg"] = bits_to_int(bits, 51, 4)
+                    out["key_number"] = bits_to_int(bits, 55, 5) + 1
         return out
 
     def dmo_sync_half(self, bits: np.ndarray, sync: dict) -> dict:
@@ -432,6 +446,8 @@ class MacParser:
         proto = bits_to_int(bits, off, 3)
         off += 3
         f["mle_protocol"] = MLE_PDU.get(proto, str(proto))
+        if proto == 1:
+            self._mm(bits, off, f)
         if proto != 2:
             return
         ptype = bits_to_int(bits, off, 5)
@@ -446,6 +462,44 @@ class MacParser:
                 self._sds(bits[off:off + f["udata_length"]], f)
         elif ptype == 5:
             parse_params(bits, off, [R("call_id", 14)], f)
+
+    @staticmethod
+    def _mm(bits: np.ndarray, off: int, f: dict):
+        """Registration and key messages: only which encryption algorithm they name (EN 300 392-2 clause 16.9.2, TS 100 392-7 annex A)."""
+        def u(at, n):                              # 0 if it is not there
+            return bits_to_int(bits, at, n) if at + n <= len(bits) else 0
+        ptype = u(off, 4)
+        f["mm"] = MM.get(ptype, f"MM-{ptype}")
+        off += 4
+        at, params = 0, False                      # where the KSG number is; whether the security class and the key follow it
+        if ptype == 6 and u(off + 1, 1):           # group identity report (1), cipher control (1), ciphering parameters (10)
+            at, params = off + 2, True
+        elif ptype == 7 and u(off + 8, 1):         # location update type (3), reject cause (5), cipher control (1), ciphering parameters (10)
+            at, params = off + 9, True
+        elif ptype == 0 and u(off, 4) == 15:       # keys for TEA5 to TEA7: CCKX provide, and NEWCELL-X with the DCK forwarding result first
+            ext = u(off + 4, 4)
+            if ext == 0 and u(off + 8, 1):
+                at = off + 9
+            elif ext == 4 and u(off + 9, 1):
+                at = off + 10
+        elif ptype == 5 and u(off + 3, 1):         # accept type (3), O-bit, optional elements of fixed length, and then those with an identifier
+            off += 4
+            for n in (24, 24, 16, 14, 6):
+                off += 1 + (n if u(off, 1) else 0)
+            while u(off, 1):
+                size, body = u(off + 5, 11), off + 16
+                if u(off + 1, 4) == 3:             # security downlink: 5 flags, additional security (1), CK provision (1), KSG number
+                    if size >= 11 and u(body + 5, 2) == 3:
+                        at = body + 7
+                    break
+                off = body + size
+        if not at or at + (10 if params else 4) > len(bits):
+            return
+        f["ksg"] = bits_to_int(bits, at, 4)
+        if params:
+            f["security_class"] = 3 if bits[at + 4] else 2
+            if not bits[at + 4]:
+                f["key_number"] = bits_to_int(bits, at + 5, 5) + 1
 
     @staticmethod
     def _sds(bits: np.ndarray, f: dict):

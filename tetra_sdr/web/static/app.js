@@ -140,7 +140,8 @@ const NET = [                                                          // [group
   ['Network', 'mcc', 'Country / network (MCC/MNC)', 'Mobile Country Code and Mobile Network Code: which country and which network this is.'],
   ['Network', 'cc', 'Colour code', 'Number that tells apart neighbouring cells or groups of handhelds sharing a frequency.'],
   ['Network', 'la', 'Location area', 'Area of the network this base station belongs to.'],
-  ['Network', 'enc', 'Cell encryption', 'Whether the cell encrypts its traffic. Encrypted calls cannot be heard.'],
+  ['Network', 'enc', 'Cell encryption', 'Whether the cell encrypts its traffic, and the security class if it is known. Class 2: fixed keys, the same for everybody. Class 3: keys that change, and one for each radio. Encrypted calls cannot be heard.'],
+  ['Network', 'alg', 'Algorithm', 'Encryption algorithm (KSG number): TEA1 to TEA7 or a proprietary one. In direct mode every transmission says it. A network only says it in some registration messages, so it can take hours to appear, or never do. Once seen it is remembered for this network.'],
   ['Network', 'slots', 'Voice slots received', 'Time slots carrying speech received since the start.'],
   ['Network', 'source', 'Source', null],
 ];
@@ -161,6 +162,10 @@ function netChip(key) {
   }
   return S.net[key];
 }
+function seenAt(t) {                                                  // only if it was not now
+  const d = new Date(t * 1000);
+  return !t || Date.now() - d < 600e3 ? '' : ` (seen ${d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })})`;
+}
 function renderNet(n) {
   const chip = (key, val, cls = '') => {
     const c = netChip(key), show = val !== null && val !== undefined;
@@ -175,7 +180,8 @@ function renderNet(n) {
   chip('mcc', n.mcc === null || n.mcc === undefined ? null : `${n.mcc}/${num(n.mnc)}`);
   chip('cc', n.cc);
   chip('la', n.la);
-  chip('enc', n.encryption === null || n.encryption === undefined ? null : n.encryption ? 'yes' : 'no', n.encryption ? 'bad' : 'good');
+  chip('enc', n.encryption === null || n.encryption === undefined ? null : n.encryption ? 'yes' + (n.security_class ? ` · class ${n.security_class}` : '') : 'no', n.encryption ? 'bad' : 'good');
+  chip('alg', !n.encryption ? null : n.algorithm ? n.algorithm + (n.mode === 'DMO' && n.key_number ? ` · key ${n.key_number}` : '') + seenAt(n.ksg_time) : 'not seen yet', n.algorithm ? 'bad' : '');
   chip('quality', q === null ? '—' : q + ' %', q === null ? '' : q >= 90 ? 'good' : q >= 60 ? 'warn' : 'bad');
   chip('error', `${Math.round(n.freq_error_hz || 0)} Hz`, fe < 1500 ? 'good' : fe < 3000 ? 'warn' : 'bad');
   chip('slots', n.traffic_slots);

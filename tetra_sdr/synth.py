@@ -29,9 +29,11 @@ def sync_pdu(cc, tn, fn, mn, mcc, mnc) -> np.ndarray:
                b(mcc, 10), b(mnc, 14), b(0, 2), b(0, 2), b(0, 1))
 
 
-def sysinfo_pdu(carrier, band, offset, la, enc=0) -> np.ndarray:
+def sysinfo_pdu(carrier, band, offset, la, enc=0, security=None) -> np.ndarray:
+    """security: class (2 or 3) said in the extended services, None to send something else there."""
+    extra = cat(b(0, 2), b(0, 20)) if security is None else cat(b(3, 2), b(1, 1), b(0, 1), b(security == 3, 1), b(0, 17))
     return pad(cat(b(2, 2), b(0, 2), b(carrier, 12), b(band, 4), b(offset, 2), b(0, 3), b(0, 1), b(0, 2),
-                   b(0, 3), b(0, 4), b(0, 4), b(0, 4), b(0, 1), b(0, 16), b(0, 2), b(0, 20), b(la, 14),
+                   b(0, 3), b(0, 4), b(0, 4), b(0, 4), b(0, 1), b(0, 16), extra, b(la, 14),
                    b(0xFFFF, 16), b(0, 1), b(0, 1), b(0, 1), b(0, 1), b(0, 1), b(1, 1), b(1, 1), b(0, 1),
                    b(0, 1), b(0, 1), b(enc, 1), b(0, 1)), 124)
 
@@ -62,6 +64,41 @@ def d_setup(ssi, calling, call_id, enc=0) -> np.ndarray:
                 b(0, 2), b(0, 2), b(0, 1), b(0, 4), b(1, 1), b(0, 1), b(0, 1), b(1, 1), b(1, 2),
                 b(calling, 24), b(0, 1))
     return cat(llc, mle, setup)
+
+
+def cipher_bits(ksg: int, security: int = 3, sckn: int = 1) -> np.ndarray:
+    """Ciphering parameters element (TS 100 392-7, table A.46)."""
+    return cat(b(ksg, 4), b(security == 3, 1), b(0 if security == 3 else sckn - 1, 5))
+
+
+def mm_pdu(ptype: int, *parts) -> np.ndarray:
+    return cat(b(2, 4), b(1, 3), b(ptype, 4), *parts)        # BL-UDATA, MM
+
+
+def location_reject(ksg: int | None, security: int = 3, sckn: int = 1) -> np.ndarray:
+    return mm_pdu(7, b(3, 3), b(15, 5), b(ksg is not None, 1), b(0, 0) if ksg is None else cipher_bits(ksg, security, sckn), b(0, 1))
+
+
+def location_command(ksg: int | None, security: int = 3, sckn: int = 1) -> np.ndarray:
+    return mm_pdu(6, b(0, 1), b(ksg is not None, 1), b(0, 0) if ksg is None else cipher_bits(ksg, security, sckn), b(0, 1))
+
+
+def location_accept(ksg: int | None) -> np.ndarray:
+    """With an SSI, a registered area, and the security downlink (with a CK if `ksg` is given)."""
+    sec = b(0, 6) if ksg is None else cat(b(0, 5), b(1, 1), b(1, 1), b(ksg, 4), b(0, 1), b(0, 1), b(0, 2))
+    area = cat(b(1, 6), b(0, 14))
+    return mm_pdu(5, b(0, 3), b(1, 1), b(1, 1), b(0xABCDE, 24), b(0, 4), b(1, 1), b(2, 4), b(len(area), 11), area,
+                  b(1, 1), b(3, 4), b(len(sec), 11), sec, b(0, 1))
+
+
+def otar_cckx(ksg: int, newcell: bool = False) -> np.ndarray:
+    return mm_pdu(0, b(15, 4), b(4 if newcell else 0, 4), b(1, 1) if newcell else b(0, 0), b(1, 1), b(ksg, 4), b(77, 16), b(0, 1))
+
+
+def dmo_sync_s(enc: int = 0, ksg: int = 0, sckn: int = 1) -> np.ndarray:
+    """DMAC-SYNC in the SCH/S. enc: air interface encryption state (0 clear, 2 class DM-2-A, 3 DM-2-B, 1 DM-2-C)."""
+    last = cat(b(0x1234567, 29), b(0, 1), b(ksg, 4), b(sckn - 1, 5)) if enc else b(0, 39)
+    return cat(b(12, 4), b(0, 2), b(0, 2), b(1, 1), b(0, 1), b(0, 2), b(0, 2), b(5, 5), b(enc, 2), last)
 
 
 def d_sds_text(calling: int, text: str) -> np.ndarray:
@@ -113,7 +150,8 @@ def build_burst(kind: str, scr: int, *, sb=None, bkn=None, aach=None, sch_f=None
 
 
 def make_downlink(seconds=4.0, mcc=214, mnc=9, cc=17, snr_db=18.0, cfo_hz=1500.0, offset_hz=250_000.0,
-                  fs=1_800_000, seed=7, timing_shift=37) -> np.ndarray:
+                  fs=1_800_000, seed=7, timing_shift=37, enc=0, security=None, mm=None) -> np.ndarray:
+    """mm: MM message (see location_reject) sent once in every cycle of 6 frames."""
     rng = np.random.default_rng(seed)
     scr = cd.scrambler_init_tmo(mcc, mnc, cc)
     slots = int(seconds * 18000 / 255) + 2
@@ -125,7 +163,7 @@ def make_downlink(seconds=4.0, mcc=214, mnc=9, cc=17, snr_db=18.0, cfo_hz=1500.0
         if fn == 18 and tn == 1:
             sb = sync_pdu(cc, tn - 1, fn, mn, mcc, mnc)
             burst = build_burst("SB", scr, sb=sb, aach=aach_bits(0, 0, 0),
-                                bkn2=sysinfo_pdu(carrier=1000 + 20, band=3, offset=0, la=4242))
+                                bkn2=sysinfo_pdu(carrier=1000 + 20, band=3, offset=0, la=4242, enc=enc, security=security))
         elif fn % 6 == 2 and tn == 1:
             burst = build_burst("NDB1", scr, aach=aach_bits(0, 0, 0),
                                 sch_f=mac_resource(0x123456, d_setup(0x123456, 0x00BEEF, 77), 268,
@@ -133,6 +171,8 @@ def make_downlink(seconds=4.0, mcc=214, mnc=9, cc=17, snr_db=18.0, cfo_hz=1500.0
         elif fn % 6 == 4 and tn == 1:
             burst = build_burst("NDB1", scr, aach=aach_bits(0, 0, 0),
                                 sch_f=mac_resource(0x654321, d_sds_text(0x00BEEF, "HELLO WALKIE"), 268))
+        elif mm is not None and fn % 6 == 5 and tn == 1:
+            burst = build_burst("NDB1", scr, aach=aach_bits(0, 0, 0), sch_f=mac_resource(0x777, mm, 268))
         else:
             burst = build_burst("NDB2", scr, aach=aach_bits(0, 0, 0), bkn=sdu, bkn2=sdu)
         syms.append(mod.symbols(burst))
@@ -160,13 +200,12 @@ def to_cu8(iq: np.ndarray) -> np.ndarray:
 
 
 def make_dmo_sync(bursts=6, mcc=214, mnc=9, src=0x00ABCD, dst=0x000123, snr_db=-6.0, cfo_hz=-900.0,
-                  offset_hz=250_000.0, fs=1_800_000, seed=11) -> np.ndarray:
+                  offset_hz=250_000.0, fs=1_800_000, seed=11, enc=0, ksg=0, sckn=1) -> np.ndarray:
     """A direct-mode (DMO) transmission: a few DM-SETUP synchronisation bursts separated by silence."""
     rng = np.random.default_rng(seed)
     mod = Modulator()
     syms = [mod.symbols(rng.integers(0, 2, 40).astype(np.uint8))]
-    sch_s = pad(cat(b(12, 4), b(0, 2), b(0, 2), b(1, 1), b(0, 1), b(0, 2), b(0, 2), b(5, 5), b(0, 2),
-                    b(0, 39)), 60)
+    sch_s = dmo_sync_s(enc, ksg, sckn)
     sch_h = pad(cat(b(0, 10), b(1, 1), b(0, 1), b(0, 2), b(1, 2), b(dst, 24), b(1, 2), b(src, 24),
                     b(mcc, 10), b(mnc, 14), b(1, 5)), 124)
     for _ in range(bursts):

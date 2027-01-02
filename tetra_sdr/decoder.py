@@ -9,7 +9,7 @@ import numpy as np
 
 from . import coding as cd
 from . import phy
-from .mac import COMM_TYPE, MacParser, Pdu, band_frequency
+from .mac import COMM_TYPE, DMO_CLASS, MacParser, Pdu, band_frequency, ksg_name
 
 SLOT_SAMPLES = phy.BURST_SAMPLES  # 255 symbols * 4 sps
 
@@ -31,6 +31,10 @@ class NetworkState:
     location_area: int | None = None
     dl_frequency: int | None = None
     encryption_on_cell: bool | None = None
+    security_class: str | None = None             # "2" / "3"; DMO: "2-A", "2-B", "2-C"
+    ksg: int | None = None                        # encryption algorithm (mac.ksg_name): DMO says it always, a network only in some messages
+    key_number: int | None = None
+    ksg_time: float | None = None                 # when it was last said
     voice_service: bool | None = None
     bursts_ok: int = 0
     bursts_bad: int = 0
@@ -100,6 +104,8 @@ class Decoder:
             self._sync_slot = ((mn - 1) * 18 + (fn - 1)) * 4 + (tn - 1)
             first = not self.synced
             self.synced = True
+            if st.mode != "TMO" or (st.mcc, st.mnc) != (sync["mcc"], sync["mnc"]):       # another network
+                st.encryption_on_cell = st.security_class = st.ksg = st.key_number = st.ksg_time = None
             st.mode, st.mcc, st.mnc, st.colour_code = "TMO", sync["mcc"], sync["mnc"], sync["colour_code"]
             if first or st.colour_code != sync["colour_code"]:
                 self._emit("sync", f"TMO sync  MCC={sync['mcc']} MNC={sync['mnc']} CC={sync['colour_code']}  "
@@ -116,10 +122,14 @@ class Decoder:
             self.synced = True
             self._dmo_sync = sync
             enc = sync.get("air_interface_encryption", 0)
+            st.encryption_on_cell, st.security_class = bool(enc), DMO_CLASS.get(enc)
+            st.ksg, st.key_number = sync.get("ksg"), sync.get("key_number")
+            st.ksg_time = time.time() if enc else None
             self._emit("sync", f"DMO sync  {COMM_TYPE.get(sync.get('communication_type'), '?')}  "
                                f"{'master' if sync.get('master_slave_link') else 'slave'}  "
                                f"TN={sync.get('timeslot', 0) + 1} FN={sync.get('frame', 0)}  "
-                               f"encryption={'ON' if enc else 'off'}  freq error {b.freq_error_hz:+.0f} Hz", **sync)
+                               f"encryption={'ON (' + ksg_name(sync['ksg']) + ')' if enc else 'off'}  "
+                               f"freq error {b.freq_error_hz:+.0f} Hz", **sync)
             t1b, ok2, _ = cd.decode_punctured(phy.sync_bkn2_dmo(b.bits), cd.DEFAULT_SCRAMBLER_INIT, *cd.SCH_H[1:])
             self._count(ok2)
             if ok2:
@@ -242,6 +252,10 @@ class Decoder:
                 self._band, self._offset = f.get("frequency_band"), f.get("offset")
                 self._note_carrier(f["dl_frequency"], "main")
                 st.encryption_on_cell = bool(f.get("air_interface_encryption"))
+                if not st.encryption_on_cell:
+                    st.security_class = None
+                elif "sec_class3" in f:            # only in some of the SYSINFO
+                    st.security_class = "3" if f["sec_class3"] else "2"
                 st.voice_service = bool(f.get("voice_service"))
                 self._emit("sysinfo", f"SYSINFO  DL {f['dl_frequency'] / 1e6:.4f} MHz  LA={f['location_area']}  "
                                       f"encryption={'ON' if f.get('air_interface_encryption') else 'off'}  "
@@ -252,6 +266,12 @@ class Decoder:
                 self._emit("mac", f"{f['mac_pdu']} to {ssi}  ENCRYPTED (air-interface), cannot be decoded", **f)
             elif "cmce" in f:
                 self._cmce(f, ssi)
+            elif "ksg" in f:
+                st.ksg, st.key_number, st.ksg_time = f["ksg"], f.get("key_number"), time.time()
+                sc = f.get("security_class")
+                if sc:
+                    st.security_class = str(sc)
+                self._emit("mac", f"{f['mm']} to {ssi}  encryption {ksg_name(f['ksg'])}" + (f"  security class {sc}" if sc else ""), **f)
             elif f.get("mac_pdu") == "DMAC-DATA":
                 self._emit("mac", f"DMO {f.get('message', '')}  {f.get('src_address', '')} -> {f.get('dst_address', '')}",
                            **f)

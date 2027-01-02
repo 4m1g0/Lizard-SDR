@@ -16,6 +16,7 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from ..decoder import Event
+from ..mac import ksg_name
 from . import live as _live
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -234,6 +235,8 @@ def net_snapshot(dec, source: str, carrier: str) -> dict:
     s = dec.state
     return {"synced": bool(dec.synced), "mode": s.mode, "mcc": s.mcc, "mnc": s.mnc, "cc": s.colour_code,
             "la": s.location_area, "freq_hz": s.dl_frequency, "encryption": s.encryption_on_cell,
+            "security_class": s.security_class, "ksg": s.ksg, "algorithm": None if s.ksg is None else ksg_name(s.ksg),
+            "key_number": s.key_number, "ksg_time": s.ksg_time,
             "bursts_ok": s.bursts_ok, "bursts_bad": s.bursts_bad, "traffic_slots": s.traffic_slots,
             "freq_error_hz": float(s.freq_error_hz), "source": source, "carrier": carrier}
 
@@ -415,7 +418,7 @@ class DemoSource(threading.Thread):
         super().__init__(name="demo", daemon=True)
         self.hub, self.speed = hub, speed
         self._stop_flag = threading.Event()
-        self._call_id = 100
+        self._call_id, self._born = 100, time.time()
         self._run = next(_live._IDS)             # calls of an earlier start keep their names
 
     def stop(self) -> None:
@@ -423,7 +426,8 @@ class DemoSource(threading.Thread):
 
     def _net(self, ok=0):
         self.hub.set_net({"synced": True, "mode": "TMO", "mcc": 214, "mnc": 9, "cc": 17, "la": 4242,
-                          "freq_hz": 392_500_000, "encryption": False, "bursts_ok": ok, "bursts_bad": 3,
+                          "freq_hz": 392_500_000, "encryption": True, "security_class": "3", "ksg": 1, "algorithm": ksg_name(1),
+                          "key_number": None, "ksg_time": self._born, "bursts_ok": ok, "bursts_bad": 3,
                           "traffic_slots": ok // 4, "freq_error_hz": 874.0, "source": "demo",
                           "carrier": "392.500 MHz (demo)"})
 
@@ -434,7 +438,7 @@ class DemoSource(threading.Thread):
         hub = self.hub
         self._event("sync", "TMO sync  MCC=214 MNC=9 CC=17  TN=1 FN=18 MN=1  freq error +874 Hz (demo)",
                     mode="TMO", mcc=214, mnc=9, colour_code=17)
-        self._event("sysinfo", "SYSINFO  DL 400.0000 MHz  LA=4242  encryption=off  voice=yes (demo)",
+        self._event("sysinfo", "SYSINFO  DL 400.0000 MHz  LA=4242  encryption=ON  voice=yes (demo)",
                     mac_pdu="MAC-BROADCAST", broadcast_type=0)
         cycle = 0
         ok = 0

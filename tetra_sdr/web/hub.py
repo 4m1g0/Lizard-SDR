@@ -317,6 +317,7 @@ class Hub:
         self._feed: deque = deque(maxlen=FEED_MAX)
         self._feed_total = 0
         self._net: dict = {}
+        self.recall = None                          # called with every state of the network, to complete it (websdr.apps.tetra.networks)
         self._listeners: set[Listener] = set()
 
     def wall(self) -> float:
@@ -514,8 +515,11 @@ class Hub:
                     self._tn_call[tn] = cid
 
     def set_net(self, net: dict) -> None:
+        net = dict(net)
+        if self.recall is not None:
+            self.recall(net)
         with self._lock:
-            self._net = dict(net)
+            self._net = net
 
     # ---- consumer side -------------------------------------------------------------------------
     def new_listener(self) -> Listener:

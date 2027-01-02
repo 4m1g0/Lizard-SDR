@@ -13,7 +13,9 @@ from tetra_sdr.sources import DEFAULT_OFFSET, DEFAULT_RATE, LOWER_RATES
 from tetra_sdr.web import server as tserver
 from tetra_sdr.web.hub import Hub
 
+from ...keep import Keep, config_file
 from ..base import SdrApp
+from .networks import Networks
 from .transcript import TetraTranscript
 
 
@@ -34,7 +36,12 @@ class TetraApp(SdrApp):
         self._cfg: dict = {}                    # last start parameters, to come back after losing the receiver
         self.freq_mhz: float | None = None
         self.source: str | None = None
+        self._remember(Networks(Keep(config_file("tetra-networks", demo), {"networks": {}})))
         self.transcript = TetraTranscript(self.hub)         # speech-to-text log of the calls (see transcript.py)
+
+    def _remember(self, networks: Networks) -> None:
+        self.networks = networks
+        self.hub.recall = networks.recall
 
     def attach_transcription(self, get_store, get_stt, log_app=None) -> None:
         """Give the transcript log its storage and the shared Whisper service (called by the scanner app / ``cli.make_apps``)."""
@@ -49,6 +56,7 @@ class TetraApp(SdrApp):
         inst.base_id, inst.instance_no = self.id, n
         inst.id, inst.title = f"{self.id}-{n}", f"{self.title} #{n}"
         inst.device_pref = "auto"
+        inst._remember(self.networks)             # one file
         if getattr(self, "_tr_args", None):
             inst.attach_transcription(*self._tr_args)
         return inst
