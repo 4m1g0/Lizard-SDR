@@ -386,16 +386,17 @@ function fillSignal() {
   const dot = $('rdsDot'); dot.classList.toggle('on', S.rdsLock && S.vfo.mode === 'wfm');
   dot.title = S.rdsLock && S.vfo.mode === 'wfm' ? 'RDS locked' : 'RDS: not locked';
 }
+const hwForm = draft($('hwApply'), ...['hwCenter', 'hwRate', 'hwPpm', 'gainAuto', 'gain'].map($));
 function fillHw() {
   const h = S.hw;
-  if (document.activeElement !== $('hwCenter')) $('hwCenter').value = (h.center_hz / 1e6).toFixed(3);
+  if (!hwForm.busy($('hwCenter'))) $('hwCenter').value = (h.center_hz / 1e6).toFixed(3);
   for (const o of $('hwRate').options) o.disabled = !!h.rates && !h.rates.includes(+o.value);     // --max-rate
-  if (document.activeElement !== $('hwRate')) $('hwRate').value = String(Math.round(h.sample_rate));
-  if (document.activeElement !== $('hwPpm')) $('hwPpm').value = h.ppm || 0;
+  if (!hwForm.busy($('hwRate'))) $('hwRate').value = String(Math.round(h.sample_rate));
+  if (!hwForm.busy($('hwPpm'))) $('hwPpm').value = h.ppm || 0;
   const auto = h.gain == null || h.gain === 'auto';
-  if (document.activeElement !== $('gainAuto')) $('gainAuto').checked = auto;
+  if (!hwForm.busy($('gainAuto'))) $('gainAuto').checked = auto;
   $('gain').disabled = $('gainAuto').checked;
-  if (!auto && document.activeElement !== $('gain')) $('gain').value = h.gain;
+  if (!auto && !hwForm.busy($('gain'))) $('gain').value = h.gain;
   $('gainV').textContent = $('gainAuto').checked ? 'auto' : (+$('gain').value).toFixed(1) + ' dB';
   const demo = /synth|demo/i.test(h.kind || '');
   const tag = $('devTag'); tag.textContent = demo ? 'Demo' : (h.name || h.kind || ''); tag.classList.toggle('demo', demo);
@@ -407,7 +408,7 @@ $('hwApply').onclick = () => {
   const c = parseFloat($('hwCenter').value.replace(',', '.'));
   const m = {type: 'hardware', sample_rate: +$('hwRate').value, gain: $('gainAuto').checked ? null : +$('gain').value, ppm: +$('hwPpm').value || 0};
   if (isFinite(c)) m.center_hz = Math.round(c * 1e6);
-  send(m); document.activeElement.blur();
+  hwForm.clear(); send(m); document.activeElement.blur();
 };
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => {
   const mode = b.dataset.mode; S.vfo.mode = mode; S.vfo.bandwidth_hz = MODES[mode].def;
