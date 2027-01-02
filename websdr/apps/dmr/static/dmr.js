@@ -272,7 +272,7 @@ $('tabMsg').onclick = () => tab('msgs'); $('tabEv').onclick = () => tab('events'
 // ------------------------------------------------------------------ recordings
 const au = $('audio');
 S.recShown = MAX_ROWS;
-$('next').after(speedPicker(au));
+$('live').after(speedPicker(au));
 const later = (a, b) => a.t_start - b.t_start || a.id.localeCompare(b.id);
 const when = t => new Date(t * 1000).toDateString() === new Date().toDateString() ? hms(t) : new Date(t * 1000).toLocaleDateString() + ' ' + hms(t);
 const from = r => radio(r.src) ? `${radio(r.src)} (${r.src})` : r.src ?? 'unknown';
@@ -315,7 +315,7 @@ function recRow(r) {
     <button class="bare star" data-act="keep" aria-pressed="${r.kept}" title="${r.kept ? 'Do not keep' : 'Keep'}" aria-label="${r.kept ? 'Do not keep' : 'Keep'}">${r.kept ? '★' : '☆'}</button>
     </div>${said(r)}${S.recOpen === r.id ? recInfo(r) : ''}</div>`;
 }
-const WAIT = {pending: 'transcribing…', unavailable: 'waiting for the speech model', dropped: 'not transcribed: too many at the same time', error: 'not transcribed: error'};
+const WAIT = {pending: 'transcribing…', unavailable: 'waiting for the speech model', dropped: 'not transcribed: too many at the same time', error: 'not transcribed: error', no_speech: 'no words recognised', filtered: 'no words recognised'};
 const said = r => r.text ? `<div class="said">${esc(r.text)}</div>` : WAIT[r.stt_status] ? `<div class="said none" title="${esc(r.stt_reason)}">${WAIT[r.stt_status]}</div>` : '';
 function nameButtons(c) {
   return (c.group && c.dst != null ? `<button class="btn small" data-name="g ${+c.dst}">Name the group</button>` : '') +
