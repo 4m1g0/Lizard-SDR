@@ -58,6 +58,11 @@
 <main id="monitorView">
   <section>
     <h2 data-i="TETRA carries up to four conversations on one frequency, one in each time slot (TS1 to TS4). Each card is one of them.">Channels <small id="chanCount"></small></h2>
+    <div class="keep">
+      <label>Bars show <select id="barMin"></select></label>
+      <label class="hidden" id="bufWrap"><span data-i="How far back you can go in the audio of each channel. It is kept in the memory of the server, and a longer time takes more of it.">Keep audio</span>
+        <select id="bufMin"></select></label>
+    </div>
     <div id="channels" class="channels">
       <div class="empty">Waiting for voice activity on any channel…</div>
     </div>
@@ -101,6 +106,8 @@
         <select id="trGroup" aria-label="Talkgroup (GSSI)"><option value="">All talkgroups</option></select></div></div>
       <div class="grp"><span class="lbl">Speech to text</span><div class="row">
         <button class="btn small" id="trRetry" title="Transcribe the calls that were waiting for the model">Transcribe pending</button></div></div>
+      <div class="grp hidden" id="keepWrap"><span class="lbl" data-i="Calls without ★ are deleted, with their audio and text, when this time has passed. Press ☆ on a call to keep it for good.">Keep recordings</span><div class="row">
+        <select id="trKeep" aria-label="Keep recordings"></select></div></div>
       <div class="grp"><span class="lbl">Export the log</span><div class="row">
         <a class="btn small" id="trCsv" href="#">Export CSV</a>
         <a class="btn small" id="trJson" href="#">Export JSON</a></div></div>

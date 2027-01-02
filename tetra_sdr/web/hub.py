@@ -33,6 +33,7 @@ class Listener:
         self.auto_silence = 5.0
         self.hold = False                     # True after an explicit Stop: do not pick a channel by itself
         self.paused = False
+        self.window = TIMELINE_WINDOW         # s of the past whose calls are listed for its time bars
         self.gen = 0
         self._cursors: dict[str, float] = {}
         self._origin: float | None = None     # wall time at which the current run of chunks started playing
@@ -215,6 +216,14 @@ class Hub:
     def wall(self) -> float:
         return self.clock()
 
+    def set_retention(self, seconds: float) -> None:
+        """How much audio of each channel can be heard again; a shorter time frees the rest at once."""
+        with self._lock:
+            self.retention = float(seconds)
+            for b in self._buffers.values():
+                b.retention = self.retention
+                b.prune(self.clock())
+
     # ---- channels ------------------------------------------------------------------------------
     def _buffer(self, ch: str) -> ChannelBuffer:
         with self._lock:
@@ -343,7 +352,7 @@ class Hub:
                     "live_end": live_end,
                     "unheard": buf.unheard(cur),
                     "cursor": cur,
-                    "segments": buf.timeline(now - TIMELINE_WINDOW),
+                    "segments": buf.timeline(now - l.window),
                 })
             cur_ch = l.current
             if cur_ch is not None:

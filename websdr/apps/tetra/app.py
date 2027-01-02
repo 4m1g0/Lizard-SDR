@@ -36,10 +36,13 @@ class TetraApp(SdrApp):
         self.source: str | None = None
         self.transcript = TetraTranscript(self.hub)         # speech-to-text log of the calls (see transcript.py)
 
-    def attach_transcription(self, get_store, get_stt) -> None:
+    def attach_transcription(self, get_store, get_stt, log_app=None) -> None:
         """Give the transcript log its storage and the shared Whisper service (called by the scanner app / ``cli.make_apps``)."""
-        self._tr_args = (get_store, get_stt)
+        self._tr_args = (get_store, get_stt, log_app)
         self.transcript.get_store, self.transcript.get_stt = get_store, get_stt
+        if log_app is not None:                 # the scanner, which erases what is too old
+            self.transcript.log_app = log_app
+            log_app.on_purged.append(self.transcript.purged)
 
     def make_instance(self, n: int):
         inst = type(self)(self.manager, demo=self.demo_default, retention_min=self.retention_min, **self.opts)

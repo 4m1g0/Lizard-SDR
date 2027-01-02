@@ -86,6 +86,18 @@ def test_undecodable_segment_in_timeline_but_not_read():
     assert b.live_end() == pytest.approx(107.0)
 
 
+def test_each_page_chooses_how_much_past_it_lists():
+    from tetra_sdr.web.server import handle_command
+    now = [10_000.0]
+    hub = Hub(retention=7200, clock=lambda: now[0])
+    hub.publish_audio(1, "old", now[0] - 3000, np.ones(8000, np.int16), final=True)
+    hub.publish_audio(1, "new", now[0] - 100, np.ones(8000, np.int16), final=True)
+    a, b = hub.new_listener(), hub.new_listener()
+    handle_command(a, {"type": "window", "seconds": 3600})
+    sids = lambda l: [s["sid"] for s in hub.snapshot(l)["channels"][0]["segments"]]
+    assert sids(a) == ["old", "new"] and sids(b) == ["new"]
+
+
 def test_retention_pruning():
     b = ChannelBuffer(retention=60)
     b.publish("old", 100.0, tone(1.0), final=True)

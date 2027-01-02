@@ -32,7 +32,8 @@
     return `<div class="trrow${enc ? ' enc' : ''}${T.playing === r.id ? ' playing' : ''}" data-id="${r.id}">` +
       `<div class="t" title="${esc(day(r.t_start))}">${clock(r.t_start)}</div>` +
       `<div class="who"><b>${esc(x.channel || '')}</b> · GSSI <b>${esc(x.group ?? '?')}</b> · ISSI ${esc(x.talker ?? '?')}</div>` +
-      `${txt}<div>${badge} <span class="dur">${(+r.duration_s).toFixed(1)} s${conf}</span></div></div>`;
+      `${txt}<div>${badge} <span class="dur">${(+r.duration_s).toFixed(1)} s${conf}</span> ` +
+      `<button class="btn small star" aria-pressed="${!!r.kept}" aria-label="Keep" title="${r.kept ? 'Kept for good. Press to let it expire again' : 'Keep for good (never deleted by the time limit)'}">${r.kept ? '★' : '☆'}</button></div></div>`;
   }
 
   function render() {
@@ -56,6 +57,7 @@
   $('trLiveOpen').addEventListener('click', () => document.querySelector('#viewTabs [data-view="transcriptView"]').click());
   $('trLive').addEventListener('click', (e) => {
     const el = e.target.closest('.trrow'); if (!el) return;
+    if (e.target.closest('.star')) { star(L.get(+el.dataset.id)); return; }
     const r = L.get(+el.dataset.id); if (!r || !r.path) return;
     const a = $('trAudio');
     if (T.playing === r.id && !a.paused) { a.pause(); T.playing = null; } else { T.playing = r.id; a.src = url(`/audio/${r.id}.wav`); a.play().catch(() => {}); }
@@ -85,7 +87,7 @@
   }
 
   function setState(s) {
-    T.state = s; renderLive();
+    T.state = s; renderLive(); fillKeep();
     $('trOn').checked = !!s.enabled;
     const label = { ready: 'Whisper ready', loading: 'loading model…', downloading: 'downloading model…', installing: 'installing speech engine…',
       offline: 'offline: model not available (retrying)', error: 'setup problem', idle: 'ready', disabled: 'off',
@@ -98,6 +100,44 @@
     $('trNote').textContent = dl ? `Downloading ${p.file}: ${(p.done / 1e6).toFixed(0)} / ${(p.total / 1e6).toFixed(0)} MB` + (p.speed ? ` (${(p.speed / 1e6).toFixed(1)} MB/s)` : '') + ' — first use only'
       : (bad ? (s.last_error || p.message || '') : (s.state === 'ready' ? '' : (p.message || '')));
   }
+
+  /* ---- how long the calls and the audio of the channels are kept */
+  const KEEP = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [1440, '24 h'], [43200, '30 days'], [0, 'Never delete']];
+  const keepName = (m) => (KEEP.find((k) => k[0] === m) || [0, m >= 1440 ? `${+(m / 1440).toFixed(1)} days` : `${m} min`])[1];
+  function options(sel, list, value) {
+    const html = list.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+    if (document.activeElement === sel && sel.dataset.html) return;              // somebody is choosing
+    if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
+    sel.value = String(value);
+  }
+  function fillKeep() {
+    const s = T.state, own = s.keep_own ? s.keep_min : null;
+    $('bufWrap').classList.toggle('hidden', !s.buffer_choices);
+    $('keepWrap').classList.toggle('hidden', s.keep_min == null);
+    if (s.buffer_choices) options($('bufMin'), [...new Set([...s.buffer_choices, s.buffer_min])].sort((a, b) => a - b).map((m) => [m, keepName(m)]), s.buffer_min);
+    if (s.buffer_min) window.barLimit(s.buffer_min);
+    if (s.keep_min != null) {
+      const list = [['', `As the Auto Scanner (${keepName(s.keep_common)})`], ...KEEP];
+      if (own != null && !KEEP.some((k) => k[0] === own)) list.push([own, keepName(own)]);
+      options($('trKeep'), list, own ?? '');
+    }
+  }
+  async function post(path, body) {
+    try {
+      const r = await fetch(url(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json();
+      if (r.ok) return j;
+      alert(j.error);
+    } catch (e) { alert('No answer from the server'); }
+    return null;
+  }
+  async function setting(sel, body) { sel.blur(); const s = await post('/settings', body); if (s) setState(s); else fillKeep(); }
+  $('bufMin').addEventListener('change', (e) => setting(e.target, { buffer_min: +e.target.value }));
+  $('trKeep').addEventListener('change', (e) => {
+    const sel = e.target, s = T.state, m = sel.value === '' ? null : +sel.value, next = m ?? s.keep_common;
+    if (next && (!s.keep_min || next < s.keep_min) && !confirm(`Calls without ★ older than ${keepName(next)} will be deleted now. Continue?`)) { sel.blur(); fillKeep(); return; }
+    setting(sel, { keep_min: m });
+  });
+  async function star(r) { const n = r && await post(`/keep/${r.id}`, { kept: !r.kept }); if (n) { if (L.has(n.id)) L.set(n.id, n); if (T.rows.has(n.id)) T.rows.set(n.id, n); render(); } }
 
   /* ---- live updates */
   const logShown = () => !$('transcriptView').classList.contains('vhide');
@@ -124,7 +164,7 @@
     ws.onmessage = (e) => {
       heard = Date.now();
       const m = JSON.parse(e.data);
-      if (m.type === 'state') setState(m); else if (m.type === 'row') onRow(m.row);
+      if (m.type === 'state') setState(m); else if (m.type === 'row') onRow(m.row); else if (m.type === 'purged') { L.clear(); resync(); }
     };
     ws.onclose = () => { if (sock === ws) { sock = null; setTimeout(connect, 3000); } };
     ws.onerror = () => ws.close();
@@ -154,6 +194,7 @@
   $('trJson').addEventListener('click', (e) => { e.currentTarget.href = url('/export.json', exportQ()); });
   $('trRows').addEventListener('click', (e) => {
     const el = e.target.closest('.trrow'); if (!el) return;
+    if (e.target.closest('.star')) { star(T.rows.get(+el.dataset.id)); return; }
     const r = T.rows.get(+el.dataset.id); if (!r || !r.path) return;
     const a = $('trAudio');
     if (T.playing === r.id && !a.paused) { a.pause(); T.playing = null; render(); return; }

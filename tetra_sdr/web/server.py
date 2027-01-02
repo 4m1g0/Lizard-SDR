@@ -174,6 +174,8 @@ def handle_command(l, m: dict) -> None:
         l.hold = True                      # an explicit Stop is respected until the user selects a channel again
     elif t == "seek":
         l.seek(str(m["channel"]), float(m["t"]))
+    elif t == "window":
+        l.window = min(max(float(m["seconds"]), 60.0), 7200.0)
     elif t == "back":
         l.back(float(m["seconds"]))
     elif t == "live":

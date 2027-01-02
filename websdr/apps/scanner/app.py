@@ -185,7 +185,7 @@ class ScannerApp(SdrApp):
         and its single Whisper service (``self._ensure_stt``), so a call is never transcribed twice and the rows
         (``source=tetra``) also show up here."""
         self._tetra = tetra_app
-        tetra_app.attach_transcription(lambda: self.store, self._ensure_stt)
+        tetra_app.attach_transcription(lambda: self.store, self._ensure_stt, self)
 
     def _row_updated(self, row) -> None:
         if row is not None:

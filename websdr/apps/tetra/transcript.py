@@ -9,6 +9,8 @@ without audio or text.
 The hub is only read through its public API (``channel_ids``, ``buffer(ch).timeline``, ``segment_audio``).
 HTTP (mounted under ``/tetra/``): ``GET api/transcript`` (filters ``q group channel since limit offset``) -> {rows, total, groups,
 state}; ``GET api/transcript/state``; ``POST api/transcript/enable`` {enabled}; ``POST api/transcript/retry``;
+``POST api/transcript/settings`` {keep_min: minutes the saved calls last, 0 = for ever, null = as the scanner; buffer_min: audio of each
+channel that can be heard again}; ``POST api/transcript/keep/<id>`` {kept};
 ``GET api/transcript/audio/<id>.wav``; ``GET api/transcript/export.csv|json``; ``GET api/transcript/ws`` (live: {type: "row", row} and
 {type: "state", ...})."""
 from __future__ import annotations
@@ -35,6 +37,8 @@ MIN_S = 1.0
 BEAT_S = 10.0
 TETRA_RATE = 8000
 SETTINGS_FILE = "tetra.json"
+BUFFER_MIN = (10, 30, 60, 120)          # a busy channel takes 1 MB of memory a minute
+MAX_KEEP_MIN = 36500 * 1440
 
 
 def carrier_hz(hub) -> int:
@@ -50,6 +54,8 @@ class TetraTranscript:
         self.count = 0
         self.active = False
         self._enabled: bool | None = None
+        self.log_app = None                     # the scanner app, that owns the retention of the log
+        self._buffer_read = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._polling = threading.Lock()
@@ -65,21 +71,51 @@ class TetraTranscript:
 
     def is_enabled(self) -> bool:
         if self._enabled is None:
-            self._enabled = True                # default ON
-            try:
-                p = self._settings_path()
-                if p.exists():
-                    self._enabled = bool(json.loads(p.read_text()).get("enabled", True))
-            except (OSError, ValueError):
-                pass
+            self._enabled = bool(self._saved().get("enabled", True))
         return self._enabled
+
+    def _saved(self) -> dict:
+        try:
+            d = json.loads(self._settings_path().read_text())
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save(self, **changes) -> None:
+        try:
+            self._settings_path().write_text(json.dumps({**self._saved(), **changes}))
+        except OSError as e:
+            log.warning("could not save the TETRA settings: %s", e)
+
+    # ---- how long things last
+    def buffer_min(self) -> int:
+        if not self._buffer_read and self.available:
+            self._buffer_read = True
+            m = self._saved().get("buffer_min")
+            if m in BUFFER_MIN:
+                self.hub.set_retention(m * 60.0)
+        return round(self.hub.retention / 60)
+
+    def set_buffer_min(self, minutes: int) -> None:
+        self._buffer_read = True
+        self.hub.set_retention(minutes * 60.0)
+        self._save(buffer_min=minutes)
+
+    def keep(self) -> dict:
+        """``keep_min``: minutes that the saved calls last, 0 for ever; ``keep_own``: chosen here and not the time of the scanner."""
+        if self.log_app is None:
+            return {}
+        _ = self.get_store()                    # its settings are read with it
+        r = self.log_app.cfg["retention"]
+        own = r.get("sources", {}).get("tetra")
+        return {"keep_min": round((r["days"] if own is None else own) * 1440), "keep_own": own is not None, "keep_common": round(r["days"] * 1440)}
+
+    def purged(self, _n: int) -> None:
+        self._broadcast({"type": "purged"})
 
     def set_enabled(self, on: bool) -> None:
         self._enabled = bool(on)
-        try:
-            self._settings_path().write_text(json.dumps({"enabled": self._enabled}))
-        except OSError as e:
-            log.warning("could not save the TETRA transcription setting: %s", e)
+        self._save(enabled=self._enabled)
         self._broadcast({"type": "state", **self.state()})
 
     # ---- lifecycle
@@ -87,6 +123,7 @@ class TetraTranscript:
         if not self.available:
             return
         self.active = True
+        self.buffer_min()                       # the saved one, also when no page is open
         if since is not None:
             self._since = since
         if self._stt is None:
@@ -194,7 +231,8 @@ class TetraTranscript:
         return {"enabled": on, "state": ("disabled" if not on else (tr.status if tr is not None else "idle")),
                 "progress": info.get("progress"), "model": info.get("model"), "engine": info.get("engine", "OpenAI Whisper"),
                 "language": info.get("language"), "last_error": info.get("last_error", ""), "queued": info.get("queued", 0),
-                "dropped": info.get("dropped", 0), "available": True, "models_dir": info.get("models_dir"), "active": self.active}
+                "dropped": info.get("dropped", 0), "available": True, "models_dir": info.get("models_dir"), "active": self.active,
+                "buffer_min": self.buffer_min(), "buffer_choices": BUFFER_MIN, **self.keep()}
 
     # ---- live updates (websocket clients)
     def _broadcast(self, msg: dict) -> None:
@@ -250,6 +288,8 @@ class TetraTranscript:
         r.add_get("/api/transcript/state", self._api_state)
         r.add_post("/api/transcript/enable", self._api_enable)
         r.add_post("/api/transcript/retry", self._api_retry)
+        r.add_post("/api/transcript/settings", self._api_settings)
+        r.add_post("/api/transcript/keep/{id}", self._api_keep)
         r.add_get("/api/transcript/audio/{id}.wav", self._api_audio)
         r.add_get("/api/transcript/export.csv", self._api_csv)
         r.add_get("/api/transcript/export.json", self._api_json)
@@ -279,6 +319,46 @@ class TetraTranscript:
             d = {}
         await self._in_thread(lambda: self.set_enabled(bool(d.get("enabled", True))))
         return web.json_response(self.state())
+
+    async def _api_settings(self, request):
+        def bad(text):
+            return web.json_response({"error": text}, status=400)
+        try:
+            d = await request.json()
+        except ValueError:
+            d = None
+        if not isinstance(d, dict):
+            return bad("JSON object expected")
+        number = lambda v: isinstance(v, int) and not isinstance(v, bool)
+        if "buffer_min" in d and not (number(d["buffer_min"]) and d["buffer_min"] in BUFFER_MIN):
+            return bad(f"buffer_min must be one of {', '.join(map(str, BUFFER_MIN))}")
+        if "keep_min" in d:
+            m = d["keep_min"]
+            if not (m is None or number(m) and 0 <= m <= MAX_KEEP_MIN):
+                return bad("keep_min must be a number of minutes, 0 or null")
+            if self.log_app is None:
+                return bad("the log has no time limit in this setup")
+            await self.log_app.set_config({"retention": {"sources": {"tetra": None if m is None else m / 1440}}})
+        if "buffer_min" in d:
+            await self._in_thread(lambda: self.set_buffer_min(d["buffer_min"]))
+        st = self.state()
+        self._broadcast({"type": "state", **st})
+        return web.json_response(st)
+
+    async def _api_keep(self, request):
+        try:
+            d, tid = await request.json(), int(request.match_info["id"])
+        except ValueError:
+            d, tid = None, 0
+        if not isinstance(d, dict) or not isinstance(d.get("kept"), bool):
+            return web.json_response({"error": "kept must be true or false"}, status=400)
+        store = self.get_store()
+        row = store.get(tid)
+        if row is None or row.get("source") != "tetra":
+            return web.json_response({"error": "not found"}, status=404)
+        row = store.set_kept(tid, d["kept"])
+        self._notify(row)
+        return web.json_response(row)
 
     async def _api_retry(self, request):
         store = self.get_store()

@@ -2,7 +2,7 @@
 /* TETRA monitor front-end. */
 
 const TOKEN = new URLSearchParams(location.search).get('token');
-const WINDOW_S = 300;            // timeline window
+let WINDOW_S = 300;              // timeline window
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -21,6 +21,19 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const qs = (o) => { if (TOKEN) o.token = TOKEN; return new URLSearchParams(o).toString(); };
 const num = (v) => (v === null || v === undefined) ? '—' : v;
 
+/* ---------- how much of the past the bars show ---------- */
+const BARS = [5, 15, 30, 60, 120];
+let barMax = 30;
+function setBar(min) {
+  const list = BARS.filter((m) => m <= Math.max(barMax, 5)), sel = $('barMin');
+  WINDOW_S = (list.includes(min) ? min : list[list.length - 1]) * 60;
+  sel.innerHTML = list.map((m) => `<option value="${m}">${m < 60 ? m + ' min' : m / 60 + ' h'}</option>`).join('');
+  sel.value = String(WINDOW_S / 60);
+  send({ type: 'window', seconds: WINDOW_S });
+}
+const savedBar = () => { try { return +localStorage.getItem('tetra.bar') || 5; } catch (e) { return 5; } };
+window.barLimit = (min) => { if (min !== barMax) { barMax = min; setBar(savedBar()); } };      // no more than what the server keeps
+
 /* ---------- websocket ---------- */
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -31,7 +44,7 @@ function connect() {
   ws.binaryType = 'arraybuffer';
   S.ws = ws;
   ws.onopen = () => {
-    S.retry = 0; setConn(true);
+    S.retry = 0; setConn(true); setBar(savedBar());
     S.gen = 0;                                   // the server counts from the beginning for each connection: the old number would discard all the sound
     const p = S.state && S.state.player;         // it was connected before: go on with the same channel
     if (!p) return;
@@ -246,7 +259,7 @@ function drawTimeline(ch) {
   const now = serverNow(), t0 = now - WINDOW_S;
   const X = (t) => (t - t0) / WINDOW_S * w;
   g.strokeStyle = '#243040'; g.fillStyle = '#5d6a7c'; g.font = '10px system-ui'; g.lineWidth = 1;
-  for (let s = 60; s < WINDOW_S; s += 60) {                      // minute grid
+  for (let s = WINDOW_S / 5; s < WINDOW_S; s += WINDOW_S / 5) {
     const x = X(now - s) | 0; g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, h); g.stroke();
     g.fillText(`-${s / 60} min`, x + 3, h - 4);
   }
@@ -283,8 +296,10 @@ function timelineClick(id, e) {
   const ch = S.state && S.state.channels.find((c) => c.id === id);
   if (!ch) return;
   const r = e.currentTarget.getBoundingClientRect();
-  const t = serverNow() - WINDOW_S + (e.clientX - r.left) / r.width * WINDOW_S;
-  const seg = ch.segments.find((s) => t >= s.start - 1 && t <= s.end + 1);
+  let t = serverNow() - WINDOW_S + (e.clientX - r.left) / r.width * WINDOW_S;
+  const near = Math.max(1, 6 / r.width * WINDOW_S), far = (s) => Math.max(s.start - t, t - s.end, 0);      // a finger is wider than a short call
+  const seg = ch.segments.filter((s) => far(s) <= near).sort((a, b) => far(a) - far(b))[0];
+  if (seg && t > seg.end - 0.5) t = seg.start;
   S.sel[id] = seg || null;
   updateDl(id);
   enableAudio();
@@ -370,6 +385,7 @@ $('autoOn').onchange = sendAuto;
 $('autoSec').onchange = sendAuto;
 
 setInterval(() => { if (S.state) S.state.channels.forEach(drawTimeline); }, 250);
+$('barMin').addEventListener('change', (e) => { const m = +e.target.value; try { localStorage.setItem('tetra.bar', m); } catch (x) { /* private mode */ } setBar(m); });
 setInterval(updateAudioUi, 1000);
 connect();
 setInterval(() => {                              // the state comes every second: a long silence is a connection that died without notice
