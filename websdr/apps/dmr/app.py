@@ -13,8 +13,8 @@ Client -> server JSON
 Recordings (``calls.py``), to every page when they change: ``recordings`` {recordings, ...book} once, ``recording`` {recording},
 ``recordings_gone`` {ids}, ``book`` {record, minutes, lengths, names, bytes, folder, temporary, error}.
 Audio frames are 8 kHz mono.  HTTP: ``api/calls``, ``api/messages``, ``api/events`` (JSON, ``?format=csv`` for a table).
-``api/recordings`` (GET the list), ``api/recordings/{id}.wav`` (Range; ``?download=1``), ``api/recordings/{id}`` (POST {kept?, heard?},
-DELETE), ``api/recordings/delete`` (POST {kept}: all, with the favourites too if true), ``api/recordings/settings`` (POST {record?,
+``api/recordings`` (GET the list, ``?format=csv`` with the text of what was said), ``api/recordings/{id}.wav`` (Range; ``?download=1``), ``api/recordings/{id}`` (POST {kept?, heard?},
+DELETE), ``api/recordings/{id}/transcribe`` (POST), ``api/recordings/delete`` (POST {kept}: all, with the favourites too if true), ``api/recordings/settings`` (POST {record?,
 minutes?}), ``api/names`` (POST {key: "g 214" | "r 1001", name}).
 
 Another app or the shell may set ``on_call_audio(call: dict, pcm: int16 array, rate: int)``: called in the capture thread when a call
@@ -48,6 +48,11 @@ _CSV = {"calls": ["id", "t_start", "t_end", "duration", "freq_hz", "mode", "cc",
                   "encrypted", "alg", "key_id", "late_entry", "gps", "level_db", "offset_hz", "ber", "audio_s", "end"],
         "messages": ["id", "t", "cc", "slot", "src", "dst", "group", "text", "format", "n"],
         "events": ["id", "t", "t_last", "cc", "slot", "kind", "name", "text", "n"]}
+_CSV_RECORDINGS = ["id", "t_start", "audio_s", "freq_hz", "cc", "slot", "group", "dst", "src", "alias", "text", "language", "confidence", "kept"]
+
+
+def _utc(t: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
 def _cell(v):
@@ -218,7 +223,7 @@ class DmrApp(DecoderApp):
                 w.writerow(_CSV[name])
                 for r in rows:
                     r = {**r, "gps": "{lat} {lon}".format(**r["gps"]) if r.get("gps") else ""}
-                    w.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r[k])) if k in ("t", "t_last", "t_start", "t_end") and r[k]
+                    w.writerow([_utc(r[k]) if k in ("t", "t_last", "t_start", "t_end") and r[k]
                                 else _cell(r.get(k)) for k in _CSV[name]])
                 return web.Response(text=f.getvalue(), content_type="text/csv",
                                     headers={"Content-Disposition": f'attachment; filename="dmr-{name}.csv"'})
@@ -230,11 +235,19 @@ class DmrApp(DecoderApp):
         app.router.add_post("/api/recordings/delete", self._api_delete_all)
         app.router.add_post("/api/recordings/settings", self._api_settings)
         app.router.add_post("/api/recordings/{id}", self._api_mark)
+        app.router.add_post("/api/recordings/{id}/transcribe", self._api_transcribe)
         app.router.add_delete("/api/recordings/{id}", self._api_delete)
         app.router.add_post("/api/names", self._api_name)
 
     # ---- recordings
-    async def _api_recordings(self, _request):
+    async def _api_recordings(self, request):
+        if request.query.get("format") == "csv":
+            f = io.StringIO()
+            w = csv.writer(f)
+            w.writerow(_CSV_RECORDINGS)
+            for r in self.store.list():
+                w.writerow([_utc(r[k]) if k == "t_start" else _cell(r.get(k)) for k in _CSV_RECORDINGS])
+            return web.Response(text=f.getvalue(), content_type="text/csv", headers={"Content-Disposition": 'attachment; filename="dmr-recordings.csv"'})
         return web.json_response({"recordings": self.store.list(), **self.store.book()})
 
     async def _api_wav(self, request):
@@ -267,6 +280,12 @@ class DmrApp(DecoderApp):
             return web.json_response({"error": "kept or heard must be true or false"}, status=400)
         rec = self.store.mark(request.match_info["id"], **flags)
         return web.json_response(rec or {"error": "no such recording"}, status=200 if rec else 404)
+
+    async def _api_transcribe(self, request):
+        if self.store.transcribe is None:
+            return web.json_response({"error": "there is no speech recognition in this setup"}, status=503)
+        ok = await asyncio.get_running_loop().run_in_executor(None, self.store.retry, request.match_info["id"])
+        return web.json_response({"queued": int(ok)}, status=200 if ok else 404)
 
     async def _api_delete(self, request):
         ok = self.store.delete(request.match_info["id"])

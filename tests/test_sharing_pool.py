@@ -312,23 +312,94 @@ def test_without_soapy_there_is_nothing(monkeypatch):
 
 
 # ------------------------------------------------------------------ DMR calls in the log
-def test_dmr_calls_reach_the_scanner_log(tmp_path):
+def _dmr_and_scanner(tmp_path):
+    from websdr.apps.dmr.app import DmrApp
+    from websdr.apps.dmr.calls import CallStore
     from websdr.apps.scanner.app import ScannerApp
-    from speech import synth_speech
+    m = DeviceManager.demo(1)
+    scanner, dmr = ScannerApp(m, demo=True, base_dir=tmp_path / "scanner"), DmrApp(m, calls=CallStore(demo=True, folder=tmp_path / "dmr"))
+    scanner.attach_dmr(dmr)
+    return scanner, dmr
+
+
+def test_dmr_calls_are_transcribed_in_dmr_and_not_in_the_scanner(tmp_path):
+    async def go():
+        a, dmr = _dmr_and_scanner(tmp_path)
+        offered = []
+        a.notifier = type("N", (), {"offer": lambda self, row, store: offered.append((row, store))})()
+        t = np.arange(24000) / 8000
+        pcm = (9000 * np.sin(2 * np.pi * 150 * t) * (1 + np.sin(2 * np.pi * 900 * t)) * (np.sin(2 * np.pi * 3 * t) > -0.3)).astype(np.int16)
+        call = {"slot": 2, "group": True, "dst": 214, "src": 7, "alias": "Base", "cc": 1, "freq_hz": 438.5e6, "t_start": time.time() - 3, "duration": 3.0}
+        store = dmr.store
+        store.add({**call, "encrypted": True}, pcm)
+        store.add({**call, "slot": 1}, pcm[:4000])                                       # too short for words: recorded only
+        store.add(call, pcm)
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            recs = {r["slot"]: r for r in store.list()}
+            if 2 in recs and recs[2]["stt_status"] not in ("pending", "unavailable", ""):
+                break
+        assert sorted(recs) == [1, 2] and recs[1]["stt_status"] == "" and recs[2]["stt_status"] in ("done", "no_speech"), recs
+        row, where = offered[-1]
+        assert where is store and row["source"] == "dmr" and row["label"] == "TG 214 · from Base" and row["freq_hz"] == 438500000
+        assert store.abs(row["path"]).stat().st_size == 44 + 2 * len(pcm)
+        assert a.store.query({})[1] == 0                                                 # nothing of it in the other log
+        # its text survives a restart, and goes with the recording
+        store.update_stt(recs[2]["id"], text="Hola, base", confidence=0.9, language="es", status="done")
+        from websdr.apps.dmr.calls import CallStore
+        again = CallStore(demo=True, folder=tmp_path / "dmr").get(recs[2]["id"])
+        assert again["text"] == "Hola, base" and again["confidence"] == 0.9 and again["stt_status"] == "done"
+        store.delete(recs[2]["id"])
+        store.set_status(recs[2]["id"], "error", "gone")                                 # a job that ends after it was erased
+        assert store.get(recs[2]["id"]) is None and not store.retry(recs[2]["id"]) and store.retry(recs[1]["id"])
+        await a.shutdown()
+    run(go())
+
+
+def test_the_dmr_calls_of_the_old_common_log_move_and_last_the_same(tmp_path):
+    from websdr.apps.scanner.store import WavWriter
 
     async def go():
-        a = ScannerApp(DeviceManager.demo(1), demo=True, base_dir=tmp_path)
-        pcm = np.asarray(synth_speech(3.0, 120.0, 1)).astype(np.int16)
-        call = {"slot": 2, "group": True, "dst": 214, "src": 7, "alias": "Base", "cc": 1, "freq_hz": 438.5e6, "t_start": time.time() - 3, "t_end": time.time()}
-        a.log_call("dmr", {**call, "encrypted": True}, pcm, 8000)
-        a.log_call("dmr", call, pcm[:4000], 8000)
-        a.log_call("dmr", call, pcm, 8000)
-        for _ in range(80):
-            await asyncio.sleep(0.05)
-            rows, n = a.store.query({"source": "dmr"})
-            if n and rows[0]["stt_status"] == "done":
-                break
-        assert n == 1 and rows[0]["label"] == "TG 214 · from Base" and rows[0]["text"] and rows[0]["freq_hz"] == 438500000
-        assert a.store.abs(rows[0]["path"]).stat().st_size == 44 + 2 * len(pcm)
+        a, dmr = _dmr_and_scanner(tmp_path)
+        t0 = time.time() - 3 * 86400
+        a.cfg["retention"]["days"] = 30
+        def old(source, t, **kw):
+            p = a.store.new_path(t, 438.5e6, source)
+            w = WavWriter(p, 8000); w.write(np.ones(8000, np.int16)); w.close()
+            return a.store.add(t_start=t, t_end=t + 1, freq_hz=438500000, mode=source, source=source, duration_s=1.0, rate=8000, path=a.store.rel(p),
+                               bytes=p.stat().st_size, text="lo de antes", stt_status="done", extra={"group": 214, "talker": 7, "slot": 2, "cc": 1}, **kw)
+        plain, star, mine = old("dmr", t0), old("dmr", t0 + 9, kept=1), old("scan", t0 + 20)
+        a.cfg["retention"]["days"] = 30
+        a._adopt_dmr()
+        recs = dmr.store.list()
+        assert [(r["text"], r["dst"], r["src"], r["slot"], r["kept"]) for r in recs] == [("lo de antes", 214, 7, 2, True), ("lo de antes", 214, 7, 2, False)]
+        assert dmr.store.book()["minutes"] == 43200 and dmr.store.prune() == 0 and len(dmr.store.list()) == 2
+        assert [r["id"] for r in a.store.query({})[0]] == [mine["id"]] and not a.store.abs(plain["path"]).exists() and dmr.store.path(recs[0]["id"])
+        # one limit of disk for both: the oldest goes first wherever it is, never a star
+        a.cfg["retention"]["max_gb"] = 17e-6
+        assert await a.expire() == 1 and [r["kept"] for r in dmr.store.list()] == [True] and a.store.query({})[1] == 1
+        a.cfg["retention"]["max_gb"] = 1e-9
+        assert await a.expire() == 1 and len(dmr.store.list()) == 1 and a.store.query({})[1] == 0
+        await a.shutdown()
+    run(go())
+
+
+def test_the_scanner_shows_and_deletes_only_its_own(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    async def go():
+        a, _ = _dmr_and_scanner(tmp_path)
+        mk = lambda s: a.store.add(t_start=time.time() - 5, t_end=time.time(), freq_hz=1, mode="nfm", duration_s=1.0, source=s, text="hola", label=s)["id"]
+        mine, other = mk("scan"), mk("other")
+        async with TestClient(TestServer(a.subapp())) as c:
+            for q in ("", "?source=other", "?q=hola"):
+                assert [r["id"] for r in (await (await c.get("/api/log" + q)).json())["rows"]] == [mine]
+            assert "other" not in await (await c.get("/api/export.csv")).text()
+            assert (await c.get(f"/api/log/{other}")).status == 404 and (await c.delete(f"/api/log/{other}")).status == 404
+            assert (await c.post(f"/api/log/{other}/keep", json={"kept": True})).status == 404
+            assert (await (await c.post("/api/log/delete", json={"ids": [other]})).json())["deleted"] == 0
+            assert (await (await c.post("/api/log/delete", json={"filter": {"q": "hola", "source": "other"}})).json())["deleted"] == 1
+            assert a.store.get(other) and not a.store.get(mine)
         await a.shutdown()
     run(go())

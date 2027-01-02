@@ -17,18 +17,22 @@ talker alias, position, text messages and control signalling. Voice is decoded w
 ## Recordings
 
 Each clear voice call, of both slots and whatever slot you are listening to, is kept as an 8 kHz mono WAV with its data: radio, group, slot,
-colour code, frequency, start and length. Encrypted calls are never recorded. It works as in the Android app.
+colour code, frequency, start and length. Encrypted calls are never recorded.
 
 **The recordings stay on this computer**, in `~/.local/share/websdr/dmr/` (`$XDG_DATA_HOME/websdr/dmr/`): `<id>.wav` and `<id>.json`. With
 `--demo` they go to a new temporary folder. The settings and the names are in `~/.config/websdr/dmr.json`. Nothing is sent anywhere. Recording
 private communications may be against the law where you are.
 
 * ▶ plays a call and then the ones that follow in the list; ⏮ ⏭ move between them and **Live** goes back to the receiver, which is silent
-  meanwhile. ☆ keeps one. Its details have **Download**, **Share** (where the browser can share files; it needs `https` or `localhost`),
+  meanwhile. They can be heard at 1.5, 2 and 3 times their speed. ☆ keeps one. Its details have **Download**, **Share** (where the browser can share files; it needs `https` or `localhost`),
   **Only this group**, **Name the group / radio** and **Erase**. The list filters by slot, not heard, ★, group, and number, name or alias.
 * Names given to groups and radios are also shown in the live calls. Until a radio has one, the alias it sent is its name in the recordings.
-* ⚙: recording on or off, how long they are kept (10, **30**, 60 or 120 minutes; ★ ones stay) and erasing them all.
-* Limits: 30 minutes of audio per call; of those without ★, 300 MB and 3000 calls, the oldest going first. Expired ones are erased every 15 s.
+* What is said is written under each recording and the list can be searched by words. The speech recognition is the one of the **🗣️** button of
+  the top bar, shared with the Auto Scanner; **Transcribe again** is in the details. These calls are only here, not in the log of the scanner.
+* ⚙: recording on or off (what is not recorded is not transcribed or sent to Telegram either), how long they are kept (10 or **30** min, 1, 2, 12 or
+  24 h, 30 days or always; ★ ones stay), the list with its texts as CSV, and erasing them all.
+* Limits: 30 minutes of audio per call; of those without ★, 10,000 calls and the disk space set in **🗣️** for all the applications together, the
+  oldest going first. Expired ones are erased every 15 s.
   The ★ ones have no limit of size.
 
 ### Voice

@@ -271,6 +271,8 @@ $('tabMsg').onclick = () => tab('msgs'); $('tabEv').onclick = () => tab('events'
 
 // ------------------------------------------------------------------ recordings
 const au = $('audio');
+S.recShown = MAX_ROWS;
+$('next').after(speedPicker(au));
 const later = (a, b) => a.t_start - b.t_start || a.id.localeCompare(b.id);
 const when = t => new Date(t * 1000).toDateString() === new Date().toDateString() ? hms(t) : new Date(t * 1000).toLocaleDateString() + ' ' + hms(t);
 const from = r => radio(r.src) ? `${radio(r.src)} (${r.src})` : r.src ?? 'unknown';
@@ -286,7 +288,7 @@ const canShare = (() => { try { return !!(navigator.canShare && navigator.canSha
 function matches(r) {
   const slot = +$('rSlot').value, f = $('rText').value.trim().toLowerCase();
   if (slot && r.slot !== slot || S.group != null && r.dst !== S.group || $('rKept').classList.contains('on') && !r.kept || $('rUnheard').classList.contains('on') && r.heard) return false;
-  return !f || [r.src, r.dst, r.alias, r.group ? given('g', r.dst) : null, radio(r.src)].some(v => v != null && String(v).toLowerCase().includes(f));
+  return !f || [r.src, r.dst, r.alias, r.group ? given('g', r.dst) : null, radio(r.src), r.text].some(v => v != null && String(v).toLowerCase().includes(f));
 }
 function renderRecs() {
   $('nRec').textContent = S.recs.size;
@@ -299,8 +301,8 @@ function renderRecs() {
   $('rGroup').textContent = S.group == null ? '' : `Only ${given('g', S.group) || 'TG ' + S.group} ×`;
   $('rGroup').classList.add('on');
   const list = [...S.recs.values()].filter(r => r.id === S.playing || matches(r)).sort((x, y) => later(y, x));
-  const top = $('recList').scrollTop;
-  $('recList').innerHTML = list.slice(0, MAX_ROWS).map(recRow).join('') || (S.recs.size ?
+  const top = $('recList').scrollTop, more = list.length - S.recShown;
+  $('recList').innerHTML = list.slice(0, S.recShown).map(recRow).join('') + (more > 0 ? `<div class="pad"><button class="btn small" data-act="more">Older… (${more})</button></div>` : '') || (S.recs.size ?
     '<div class="pad muted">No call matches the filter<br><button class="btn small" data-act="clear">Clear filters</button></div>' :
     '<div class="pad muted">Clear calls will be recorded here, to be played again.</div>');
   $('recList').scrollTop = top;
@@ -311,8 +313,10 @@ function recRow(r) {
     <button class="bare play" data-act="play" title="${on ? 'Pause' : 'Play'}" aria-label="${on ? 'Pause' : 'Play'}">${on ? '❚❚' : '▶'}</button>
     <button class="bare what" data-act="open" aria-expanded="${S.recOpen === r.id}"><span>${esc(from(r))} → ${esc(to(r))}</span><small>${esc(when(r.t_start))} · S${+r.slot} · ${dur(r.audio_s)}${r.emergency ? ' · emergency' : ''}</small></button>
     <button class="bare star" data-act="keep" aria-pressed="${r.kept}" title="${r.kept ? 'Do not keep' : 'Keep'}" aria-label="${r.kept ? 'Do not keep' : 'Keep'}">${r.kept ? '★' : '☆'}</button>
-    </div>${S.recOpen === r.id ? recInfo(r) : ''}</div>`;
+    </div>${said(r)}${S.recOpen === r.id ? recInfo(r) : ''}</div>`;
 }
+const WAIT = {pending: 'transcribing…', unavailable: 'waiting for the speech model', dropped: 'not transcribed: too many at the same time', error: 'not transcribed: error'};
+const said = r => r.text ? `<div class="said">${esc(r.text)}</div>` : WAIT[r.stt_status] ? `<div class="said none" title="${esc(r.stt_reason)}">${WAIT[r.stt_status]}</div>` : '';
 function nameButtons(c) {
   return (c.group && c.dst != null ? `<button class="btn small" data-name="g ${+c.dst}">Name the group</button>` : '') +
     (c.src != null ? `<button class="btn small" data-name="r ${+c.src}">Name the radio</button>` : '');
@@ -325,6 +329,7 @@ function recInfo(r) {
     <div class="acts"><a class="btn small" href="${esc(wavUrl(r.id) + (TOKEN ? '&' : '?') + 'download=1')}" download="${esc(fileName(r))}">Download</a>
     ${canShare ? '<button class="btn small" data-act="share">Share</button>' : ''}
     ${r.group && r.dst != null ? '<button class="btn small" data-act="group">Only this group</button>' : ''}${nameButtons(r)}
+    <button class="btn small" data-act="again" title="Write down again what is said">Transcribe again</button>
     <button class="btn small" data-act="erase">Erase</button></div></div>`;
 }
 async function change(url, body, method = 'POST') {
@@ -374,12 +379,14 @@ $('recList').onclick = e => {
     for (const id of ['rKept', 'rUnheard']) chip(id, false);
     return mark('recs');
   }
+  if (b.dataset.act === 'more') { S.recShown += MAX_ROWS; return mark('recs'); }
   const r = S.recs.get(b.closest('.rec').dataset.id); if (!r) return;
   switch (b.dataset.act) {
     case 'play': if (S.playing !== r.id) playRec(r); else if (au.paused) au.play(); else au.pause(); return;
     case 'open': S.recOpen = S.recOpen === r.id ? null : r.id; return mark('recs');
     case 'keep': return change(`api/recordings/${r.id}`, {kept: !r.kept});
     case 'share': return share(r);
+    case 'again': return change(`api/recordings/${r.id}/transcribe`, {});
     case 'group': S.group = r.dst; return mark('recs');
     case 'erase': if (confirm(r.kept ? 'Erase this favourite recording?' : 'Erase this recording?')) change(`api/recordings/${r.id}`, null, 'DELETE');
   }
@@ -391,11 +398,13 @@ $('rText').oninput = $('rSlot').onchange = () => mark('recs');
 
 // ---- how long they are kept, and erasing them all (a second tap on the same button does it)
 let asked = '';
+const span = m => !m ? 'Never erase' : m < 60 ? `${m} min` : m <= 1440 ? `${m / 60} h` : `${m / 1440} days`;
+$('recCsv').href = withToken('api/recordings?format=csv');
 function renderSetup() {
   const b = S.book;
   $('recOn').checked = !!b.record;
-  $('recSize').textContent = `⏱ ${b.minutes} min · ${Math.round(b.bytes / 1e6)} MB`;
-  $('recMinutes').innerHTML = b.lengths.map(m => `<button type="button" class="btn small${m === b.minutes ? ' on' : ''}" aria-pressed="${m === b.minutes}" data-min="${+m}">${+m} min</button>`).join('');
+  $('recSize').textContent = `⏱ ${span(b.minutes)} · ${Math.round(b.bytes / 1e6)} MB`;
+  $('recMinutes').innerHTML = b.lengths.map(m => `<button type="button" class="btn small${m === b.minutes ? ' on' : ''}" aria-pressed="${m === b.minutes}" data-min="${+m}">${span(m)}</button>`).join('');
   $('eraseAll').classList.toggle('hidden', ![...S.recs.values()].some(r => r.kept));
   $('eraseSome').textContent = 'Erase all but ★' + (asked === 'eraseSome' ? '  ?' : '');
   $('eraseAll').textContent = 'Erase everything, ★ too' + (asked === 'eraseAll' ? '  ?' : '');
@@ -403,7 +412,10 @@ function renderSetup() {
 $('rSetup').onclick = () => { asked = ''; renderSetup(); $('recDlg').showModal(); };
 $('openSpeech').onclick = () => { $('recDlg').close(); if (parent !== window && parent.openSpeech) parent.openSpeech(); else location.assign('../' + location.search + '#speech'); };
 $('recOn').onchange = () => change('api/recordings/settings', {record: $('recOn').checked});
-$('recMinutes').onclick = e => { const b = e.target.closest('[data-min]'); if (b) change('api/recordings/settings', {minutes: +b.dataset.min}); };
+$('recMinutes').onclick = e => { const b = e.target.closest('[data-min]'); if (!b) return;
+  const m = +b.dataset.min, now = S.book.minutes;
+  if (m && (!now || m < now) && !confirm(`Recordings without ★ older than ${span(m)} will be erased now, with their text. Continue?`)) return;
+  change('api/recordings/settings', {minutes: m}); };
 for (const id of ['eraseSome', 'eraseAll']) $(id).onclick = () => {
   if (asked !== id) { asked = id; return renderSetup(); }
   asked = ''; live(); $('recDlg').close(); change('api/recordings/delete', {kept: id === 'eraseAll'});

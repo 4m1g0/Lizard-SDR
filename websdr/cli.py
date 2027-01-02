@@ -115,8 +115,8 @@ def make_apps(manager, demo: bool):
         scanner = ScannerApp(manager, demo=demo)
         apps.append(scanner)
         dmr = next((a for a in apps if a.id == "dmr"), None)
-        if dmr is not None:                      # decoded DMR voice is logged and transcribed by the scanner too
-            dmr.on_call_audio = lambda call, pcm, rate: scanner.log_call("dmr", call, pcm, rate)
+        if dmr is not None:
+            scanner.attach_dmr(dmr)              # speech recognition and limit of disk; its calls stay in DMR
     except ImportError as e:
         print(f"Auto Scanner app unavailable: {e}", file=sys.stderr, flush=True)
     try:

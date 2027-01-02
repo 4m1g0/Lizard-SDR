@@ -23,4 +23,17 @@
   }, true);
   addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
   addEventListener('scroll', hide, true);
+
+  /* How fast recordings are heard, with the voice at its pitch: a list to put next to an <audio>. One choice for every application, remembered. */
+  window.speedPicker = audio => {
+    const sel = document.createElement('select');
+    sel.className = 'speed'; sel.title = 'Speed of the recordings'; sel.setAttribute('aria-label', sel.title);
+    sel.innerHTML = [1, 1.5, 2, 3].map(v => `<option value="${v}">${v}×</option>`).join('');
+    try { sel.value = localStorage.getItem('sdr.speed') || '1'; } catch (e) { /* private mode */ }
+    if (!sel.value) sel.value = '1';
+    const apply = () => { audio.defaultPlaybackRate = audio.playbackRate = +sel.value; };
+    sel.onchange = () => { apply(); try { localStorage.setItem('sdr.speed', sel.value); } catch (e) { /* private mode */ } };
+    apply();
+    return sel;
+  };
 })();

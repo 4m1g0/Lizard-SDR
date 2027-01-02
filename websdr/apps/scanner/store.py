@@ -355,6 +355,11 @@ class LogStore:
                                    "ORDER BY t_start DESC LIMIT ?", (limit,)).fetchall()
         return [self._row(r) for r in rows]
 
+    def plain(self) -> list[tuple[float, int, int]]:
+        """(when, bytes, id) of what may be erased to make room: everything but the favourites."""
+        with self._lock:
+            return [tuple(r) for r in self.db.execute("SELECT t_start, bytes, id FROM tx WHERE kept = 0").fetchall()]
+
     # ---- delete / retention
     def delete(self, ids=None, flt: dict | None = None, files: bool = True) -> int:
         with self._lock:
