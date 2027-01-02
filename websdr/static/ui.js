@@ -53,6 +53,15 @@
     return n;
   };
 
+  /* A form that is sent with a button while the server keeps telling its state: what has been changed and not sent yet is not overwritten.
+     `busy(el)`: leave it alone.  `touch(el)`: changed by the page.  `clear()`: sent. */
+  window.draft = (button, ...fields) => {
+    const changed = new Set(), show = () => button.classList.toggle('pending', changed.size > 0);
+    const touch = el => { changed.add(el); show(); };
+    for (const el of fields) el.addEventListener('input', () => touch(el));
+    return {touch, busy: el => changed.has(el) || document.activeElement === el, clear: () => { changed.clear(); show(); }};
+  };
+
   /* How fast recordings are heard, with the voice at its pitch: a list to put next to an <audio>. One choice for every application, remembered. */
   window.speedPicker = audio => {
     const sel = document.createElement('select');

@@ -42,6 +42,8 @@ function onJson(m) {
 function banner(t, err) { const b = $('banner'); if (!t) { b.classList.add('hidden'); return; } b.textContent = t; b.className = 'banner' + (err ? ' err' : ''); }
 
 // ------------------------------------------------------------------ state / controls
+const tuning = draft($('freqSet'), $('freq'), $('preset'));
+$('freq').addEventListener('input', () => { $('preset').value = 'custom'; tuning.touch($('preset')); });
 function onState(s) {
   state = s;
   const hw = s.hardware, ch = s.channel, st = s.stats;
@@ -51,7 +53,7 @@ function onState(s) {
   setIfIdle('rate', String(hw.sample_rate));
   const auto = hw.gain === null; $('gainAuto').checked = auto; $('gain').disabled = auto; $('gainV').textContent = auto ? 'auto' : hw.gain.toFixed(1) + ' dB';
   if (!auto && document.activeElement !== $('gain')) $('gain').value = hw.gain;
-  if (document.activeElement !== $('freq')) $('freq').value = (ch.freq_hz / 1e6).toFixed(3);
+  if (!tuning.busy($('freq'))) $('freq').value = (ch.freq_hz / 1e6).toFixed(3);
   syncPreset(ch.freq_hz / 1e6);
   document.querySelectorAll('#modSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === s.settings.mode));
   if (document.activeElement !== $('squelch')) { $('squelch').value = s.settings.squelch_db; $('squelchV').textContent = s.settings.squelch_db; }
@@ -63,12 +65,13 @@ function onState(s) {
 }
 function setIfIdle(id, v) { if (document.activeElement !== $(id)) $(id).value = v; }
 function syncPreset(f) {
+  if (tuning.busy($('preset'))) return;
   const opts = [...$('preset').options].map(o => o.value);
   const key = opts.find(v => v !== 'custom' && Math.abs(parseFloat(v) - f) < 0.0005);
   $('preset').value = key || 'custom';
 }
-function tune(mhz) { if (isFinite(mhz) && mhz > 24 && mhz < 1766) send({ type: 'freq', freq_hz: Math.round(mhz * 1e6) }); }
-$('preset').onchange = () => { const v = $('preset').value; if (v !== 'custom') { $('freq').value = parseFloat(v).toFixed(3); tune(parseFloat(v)); } };
+function tune(mhz) { if (isFinite(mhz) && mhz > 24 && mhz < 1766) { tuning.clear(); send({ type: 'freq', freq_hz: Math.round(mhz * 1e6) }); } }
+$('preset').onchange = () => { const v = $('preset').value; if (v !== 'custom') { $('freq').value = parseFloat(v).toFixed(3); tune(parseFloat(v)); } else { $('freq').focus(); $('freq').select(); } };
 $('freqSet').onclick = () => tune(parseFloat($('freq').value.replace(',', '.')));
 $('freq').onkeydown = e => { if (e.key === 'Enter') $('freqSet').click(); };
 $('rate').onchange = () => send({ type: 'hardware', sample_rate: parseInt($('rate').value) });

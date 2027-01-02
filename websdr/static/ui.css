@@ -20,6 +20,8 @@ th[title]{text-decoration:underline dotted #8b97a866;text-underline-offset:3px}
 header.tool .btn.primary{background:var(--accent);color:#04202e;border-color:var(--accent);font-weight:600}
 header.tool .btn.primary.on{background:#1d3b2e;color:var(--ok);border-color:var(--ok)}
 
+.btn.pending{box-shadow:0 0 0 2px var(--warn)}                                 /* something was changed and not sent yet */
+
 /* touch screens: targets of 40 px; 16 px in the fields, so that iOS does not zoom in on them */
 @media (pointer:coarse){
   button:not(.i),.btn,select,input:not([type=checkbox]):not([type=radio]),details.moreopts>summary{min-height:40px}

@@ -98,11 +98,14 @@ function parseMHz(s) { return parseFloat(String(s).trim().replace(',', '.')); }
 function fmtBin(hz) { return hz >= 1000 ? (hz / 1000).toFixed(hz % 1000 ? 2 : 0) + ' kHz' : Math.round(hz) + ' Hz'; }
 function active(el) { return document.activeElement === el; }
 
+const range = draft($('apply'), $('fStart'), $('fStop'), $('preset'));
+['fStart', 'fStop'].forEach(id => $(id).addEventListener('input', () => { $('preset').value = String(PRESETS.length - 1); range.touch($('preset')); }));
+
 function onState(m) {
   S.st = m;
   const r = m.range, p = m.params, hw = m.hardware;
-  if (!active($('fStart'))) $('fStart').value = fmtMHz(r.start_hz, 3);
-  if (!active($('fStop'))) $('fStop').value = fmtMHz(r.stop_hz, 3);
+  if (!range.busy($('fStart'))) $('fStart').value = fmtMHz(r.start_hz, 3);
+  if (!range.busy($('fStop'))) $('fStop').value = fmtMHz(r.stop_hz, 3);
   const rq = String(Math.round(r.requested_bin_hz));
   if (!active($('binSel'))) { if (![...$('binSel').options].some(o => o.value === rq)) $('binSel').add(new Option(fmtBin(+rq), rq)); $('binSel').value = rq; }
   for (const o of $('rateSel').options) o.disabled = !!hw.rates && !hw.rates.includes(+o.value);     // --max-rate
@@ -117,7 +120,7 @@ function onState(m) {
   if (!auto && !active($('gain'))) $('gain').value = p.gain;
   $('gainV').textContent = auto ? 'auto' : p.gain.toFixed(1) + ' dB';
   const pp = PRESETS.findIndex(x => x.a != null && Math.abs(x.a * 1e6 - r.start_hz) < 1 && Math.abs(x.b * 1e6 - r.stop_hz) < 1);
-  if (!active($('preset'))) $('preset').value = String(pp >= 0 ? pp : PRESETS.length - 1);
+  if (!range.busy($('preset'))) $('preset').value = String(pp >= 0 ? pp : PRESETS.length - 1);
   $('runBtn').textContent = m.sweeping ? 'Pause' : 'Resume';
   $('runBtn').classList.toggle('primary', m.sweeping);
   const tag = $('devTag');
@@ -528,7 +531,7 @@ PRESETS.forEach((p, i) => $('preset').add(new Option(p.n, String(i))));
 $('preset').value = String(PRESETS.length - 1);
 $('preset').onchange = () => {
   const p = PRESETS[+$('preset').value];
-  if (p.a == null) return;
+  if (p.a == null) { $('fStart').focus(); $('fStart').select(); return; }
   $('fStart').value = fmtMHz(p.a * 1e6, 3); $('fStop').value = fmtMHz(p.b * 1e6, 3);
   $('binSel').value = String(p.bin);
   applyRange();
@@ -536,7 +539,7 @@ $('preset').onchange = () => {
 function applyRange() {
   const a = parseMHz($('fStart').value) * 1e6, b = parseMHz($('fStop').value) * 1e6, r = +$('binSel').value;
   if (!(a > 0 && b > a)) { showErr('Invalid range'); setTimeout(() => showErr(null), 3000); return; }
-  S.zoomed = false;
+  S.zoomed = false; range.clear();
   send({type: 'range', start_hz: a, stop_hz: b, bin_hz: r});
 }
 $('apply').onclick = applyRange;
