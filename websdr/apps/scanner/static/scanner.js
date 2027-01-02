@@ -325,7 +325,7 @@ function fillBandSelects() {
 }
 function addFeed(r, fresh) {
   S.rows.set(r.id, r);
-  if (!S.feed.find((x) => x.id === r.id)) { S.feed.unshift(r); S.feed.length = Math.min(S.feed.length, 100); }
+  if (!S.feed.find((x) => x.id === r.id)) { S.feed.unshift(r); S.feed.length = Math.min(S.feed.length, rowsHeld($('feed'), S.feed.map((x) => x.id), 100)); }
   renderFeed(fresh ? r.id : null);
   if (fresh && $('feedAuto').checked && r.path && feedMatch(r) && (!S.audioEl || S.audioEl.paused)) openRow(r.id, true);
   if (!$('tab-log').classList.contains('hidden') && S.page === 0 && !S.logDirty) loadLog();
@@ -367,7 +367,7 @@ for (const id of ['feedHideEmpty', 'feedBand']) $(id).onchange = () => renderFee
 $('feedQ').oninput = () => renderFeed();
 
 async function reloadFeed() {                                            // some recordings expired
-  const j = await api('log?limit=40').catch(() => null);
+  const j = await api('log?limit=' + Math.max(40, S.feed.length)).catch(() => null);
   if (!j) return;
   S.feed = j.rows; j.rows.forEach((r) => S.rows.set(r.id, r)); renderFeed();
   if (S.openId != null && !S.feed.some((r) => r.id === S.openId) && $('tab-log').classList.contains('hidden')) { S.openId = null; playerEl().pause(); S.player.remove(); }

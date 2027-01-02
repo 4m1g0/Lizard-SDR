@@ -39,6 +39,20 @@
     }
   };
 
+  /* How many rows of a list with the newest on top are shown: `n`, or more while its beginning is out of sight, because somebody is reading further down:
+     dropping the last row for every new one would push them back to the end. `keys`: those of all the rows, in order. */
+  window.rowsHeld = (box, keys, n) => {
+    const first = box.firstElementChild;
+    if (!first || !box.offsetParent) return n;
+    let p = box;
+    while (p && p !== document.body && !(p.scrollHeight > p.clientHeight && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+    const top = p && p !== document.body ? Math.max(0, p.getBoundingClientRect().top) : 0;
+    if (first.getBoundingClientRect().top >= top - 1) return n;
+    const drawn = new Set([...box.children].map(e => e.rowKey));
+    for (let i = keys.length; i > n; i--) if (drawn.has(String(keys[i - 1]))) return i;
+    return n;
+  };
+
   /* How fast recordings are heard, with the voice at its pitch: a list to put next to an <audio>. One choice for every application, remembered. */
   window.speedPicker = audio => {
     const sel = document.createElement('select');
