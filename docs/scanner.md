@@ -108,7 +108,7 @@ hits, one per transmission, so a long call does not stop the scan. With only one
 `~/.local/share/websdr/scanner/<YYYY-MM-DD>/<HHMMSS>_<MHz>_<mode>.wav` (`$WEBSDR_SCANNER_DIR` overrides the base; demo mode uses
 its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional), and `scanner.sqlite` next to it
 (stdlib `sqlite3`, WAL, indexes on time, frequency+time, day, STT status and source). Text search ignores case and accents.
-**How long recordings are kept**: *Keep recordings* above the transmissions offers 10 min, 30 min, 1 h, 2 h, 24 h, 30 days (the default) and *Never delete*.
+**How long recordings are kept**: *Keep recordings* above the transmissions offers 10 min, 30 min, 1 h, 2 h, 12 h, 24 h, 30 days (the default) and *Never delete*.
 ☆ on a row makes it a **favourite** (★): neither the time nor the GB limit removes it (it does not count for the GB limit), and *Delete matching* leaves
 it; its own ✕ deletes it after asking. Removing the ★ starts its age again. Recordings that existed before this version count their age from the first
 start of the new one, so none vanishes on upgrading. Expired recordings lose audio and text. The limits are applied every 30 s while the server runs,
