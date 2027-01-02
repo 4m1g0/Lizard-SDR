@@ -38,7 +38,7 @@
 
   function render() {
     const rows = [...T.rows.values()].filter(match).sort((a, b) => b.t_start - a.t_start);
-    $('trRows').innerHTML = rows.length ? rows.map(rowHtml).join('') : '<div class="empty">No calls transcribed yet. Finished calls appear here as soon as they end.</div>';
+    drawRows($('trRows'), rows.length ? rows.map((r) => [r.id, rowHtml(r)]) : [['', '<div class="empty">No calls transcribed yet. Finished calls appear here as soon as they end.</div>']]);
     $('trCount').textContent = T.total ? `(${T.total})` : '';
     $('trMore').hidden = T.offset + T.per >= T.total;
     renderLive();
@@ -47,8 +47,8 @@
   const L = new Map();
   function renderLive() {
     const rows = [...L.values()].filter((r) => !(r.path && r.duration_s < 1)).sort((a, b) => b.t_start - a.t_start).slice(0, LIVE_N);
-    $('trLive').innerHTML = rows.length ? rows.map(rowHtml).join('')
-      : '<div class="empty">' + (T.state.available === false ? 'Transcription is not available in this server.' : 'What is said on each call appears here as soon as the call ends.') + '</div>';
+    drawRows($('trLive'), rows.length ? rows.map((r) => [r.id, rowHtml(r)])
+      : [['', '<div class="empty">' + (T.state.available === false ? 'Transcription is not available in this server.' : 'What is said on each call appears here as soon as the call ends.') + '</div>']]);
     $('trLiveState').textContent = T.state.state ? '· ' + (T.state.state === 'ready' ? 'Whisper ready' : T.state.state) : '';
   }
   async function loadLive() {

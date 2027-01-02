@@ -348,19 +348,20 @@ function renderCalls(calls) {
     S.rows = [...calls, ...before];
   }
   const p = S.state.player || {}, box = $('callsBox');
-  const html = S.rows.map((c, i) => {
+  const seen = new Map();
+  const rows = S.rows.map((c) => {
     const on = c.play && p.playing && (p.channel === c.play.channel || p.channel === 'ALL') && p.cursor >= c.play.start && p.cursor <= c.play.end + 0.3;
-    return `<tr data-i="${i}" class="${c.play ? 'can' : ''}${on ? ' on' : ''}">
+    let key = `${c.t}_${c.tn}_${c.call_id}`;
+    if (seen.has(key)) key += '_' + seen.size;
+    seen.set(key, c);
+    return [key, `<tr class="${c.play ? 'can' : ''}${on ? ' on' : ''}">
     <td>${c.t < serverNow() - 86400 ? new Date(c.t * 1000).toLocaleDateString([], { day: 'numeric', month: 'numeric' }) + ' ' : ''}${fmtClock(c.t)}</td><td>${c.tn ? `<i class="sw" style="background:${color('TS' + c.tn)}"></i>TS${c.tn}` : '—'}</td>
     <td>${num(c.group)}</td><td>${num(c.talker)}${c.encrypted ? ' 🔒' : ''}</td>
     <td class="st-${c.state}">${c.state === 'active' ? '● active' : 'ended'}</td>
-    <td>${c.play ? `<button class="pb" title="Hear it again" aria-label="Hear it again">${on ? '🔊' : '▶'}</button>` : ''}</td></tr>`;
-  }).join('') || '<tr><td colspan="6" style="color:var(--mute)">No calls yet</td></tr>';
-  if (html !== S.callsHtml) {                                                      // a row that is replaced while it is pressed loses the click
-    const top = box.scrollTop, tall = box.scrollHeight;
-    S.callsHtml = html; $('calls').querySelector('tbody').innerHTML = html;
-    if (calls && top > 40) box.scrollTop = top + box.scrollHeight - tall;          // new ones on top do not move what is being read
-  }
+    <td>${c.play ? `<button class="pb" title="Hear it again" aria-label="Hear it again">${on ? '🔊' : '▶'}</button>` : ''}</td></tr>`];
+  });
+  S.byKey = seen;
+  drawRows(box.querySelector('tbody'), rows.length ? rows : [['', '<tr><td colspan="6" style="color:var(--mute)">No calls yet</td></tr>']]);
   $('callCount').textContent = S.total > S.rows.length ? `(${S.rows.length} of ${S.total})` : S.rows.length ? `(${S.rows.length})` : '';
   if (S.more) olderCalls();
 }
@@ -381,7 +382,7 @@ async function olderCalls() {
 window.callsChanged = () => { S.rows = []; S.more = true; if (S.state) renderCalls(S.state.calls || []); };       // some were deleted, or the time changed
 $('callsBox').addEventListener('scroll', olderCalls);
 $('calls').addEventListener('click', (e) => {
-  const tr = e.target.closest('tr.can'), c = tr && S.rows[+tr.dataset.i];
+  const tr = e.target.closest('tr.can'), c = tr && S.byKey.get(tr.rowKey);
   if (!c || !c.play) return;
   enableAudio();
   send({ type: 'seek', channel: c.play.channel, t: c.play.start });

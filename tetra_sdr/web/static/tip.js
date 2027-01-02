@@ -23,4 +23,19 @@
   }, true);
   addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
   addEventListener('scroll', hide, true);
+
+  /* Rows of a list, changing only those that changed: drawing it all again makes the browser lose the place that is being read, and a finger that is
+     scrolling is thrown somewhere else. `rows` = [[key, html of one element], ...]. */
+  window.drawRows = (box, rows) => {
+    const have = new Map(), t = document.createElement(box.tagName === 'TBODY' ? 'tbody' : 'div'), want = new Set(rows.map(r => String(r[0])));
+    for (const el of [...box.children]) { if (el.rowKey !== undefined && want.has(el.rowKey) && !have.has(el.rowKey)) have.set(el.rowKey, el); else el.remove(); }
+    let at = box.firstElementChild;
+    for (const [k, html] of rows) {
+      const key = String(k), old = have.get(key);
+      if (old && old.rowHtml === html) { if (old === at) at = at.nextElementSibling; else box.insertBefore(old, at); continue; }
+      t.innerHTML = html;
+      const el = t.firstElementChild; el.rowKey = key; el.rowHtml = html;
+      if (old && old === at) { at = at.nextElementSibling; old.replaceWith(el); } else { if (old) old.remove(); box.insertBefore(el, at); }
+    }
+  };
 })();
