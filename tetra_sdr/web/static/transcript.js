@@ -102,7 +102,7 @@
   }
 
   /* ---- how long the calls and the audio of the channels are kept */
-  const KEEP = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [1440, '24 h'], [43200, '30 days'], [0, 'Never delete']];
+  const KEEP = [[10, '10 min'], [30, '30 min'], [60, '1 h'], [120, '2 h'], [720, '12 h'], [1440, '24 h'], [43200, '30 days'], [0, 'Never delete']];
   const keepName = (m) => (KEEP.find((k) => k[0] === m) || [0, m >= 1440 ? `${+(m / 1440).toFixed(1)} days` : `${m} min`])[1];
   function options(sel, list, value) {
     const html = list.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
