@@ -301,7 +301,7 @@ function renderRecs() {
   $('rGroup').textContent = S.group == null ? '' : `Only ${given('g', S.group) || 'TG ' + S.group} ×`;
   $('rGroup').classList.add('on');
   const list = [...S.recs.values()].filter(r => r.id === S.playing || matches(r)).sort((x, y) => later(y, x));
-  const more = list.length - S.recShown, rows = list.slice(0, S.recShown).map(r => [r.id, recRow(r)]);
+  const shown = rowsHeld($('recList'), list.map(r => r.id), S.recShown), more = list.length - shown, rows = list.slice(0, shown).map(r => [r.id, recRow(r)]);
   if (more > 0) rows.push(['more', `<div class="pad"><button class="btn small" data-act="more">Older… (${more})</button></div>`]);
   if (!rows.length) rows.push(['', S.recs.size ?
     '<div class="pad muted">No call matches the filter<br><button class="btn small" data-act="clear">Clear filters</button></div>' :
