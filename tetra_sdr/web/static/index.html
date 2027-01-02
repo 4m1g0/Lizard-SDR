@@ -60,6 +60,13 @@
     <h2 data-i="TETRA carries up to four conversations on one frequency, one in each time slot (TS1 to TS4). Each card is one of them.">Channels <small id="chanCount"></small></h2>
     <label class="keep keepWrap hidden"><span data-i="One time for everything: the recordings, their text and how far back the bars and the list of calls go. Then they are deleted, except the calls with ★ in the Transcript.">Keep everything for</span>
       <select class="keepSel" aria-label="Keep everything for"></select></label>
+    <div id="tlBox" class="tlbox hidden">
+      <div class="tlhead"><span id="tlLegend"></span>
+        <button class="btn small" id="allLive" title="Hear every channel at the same time, as it is received">▶ All channels, live</button>
+        <a class="dl hidden" id="tlDl" target="_blank" rel="noopener"></a></div>
+      <canvas id="tl" class="tl" aria-label="Time line of all the channels"></canvas>
+      <div class="muted">Press a point to hear all the channels together from there.</div>
+    </div>
     <div id="channels" class="channels">
       <div class="empty">Waiting for voice activity on any channel…</div>
     </div>
@@ -67,8 +74,8 @@
 
   <div class="cols">
     <section>
-      <h2 data-i="Press a call to hear it again; what came after it on that time slot follows.">Recent calls</h2>
-      <div class="tablewrap">
+      <h2 data-i="All the calls that are kept, with a row each time that another radio talks. Press one to hear it again; what came after it on that time slot follows.">Calls <small id="callCount"></small></h2>
+      <div class="tablewrap" id="callsBox">
         <table id="calls">
           <thead><tr><th>Time</th><th title="TS is the time slot">Time slot</th><th title="GSSI: number of the group called">Group (GSSI)</th><th title="ISSI: number of the radio that talks">Talker (ISSI)</th><th>State</th><th></th></tr></thead>
           <tbody></tbody>

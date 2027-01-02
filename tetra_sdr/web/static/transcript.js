@@ -46,7 +46,7 @@
   const LIVE_N = 12;
   const L = new Map();
   function renderLive() {
-    const rows = [...L.values()].sort((a, b) => b.t_start - a.t_start).slice(0, LIVE_N);
+    const rows = [...L.values()].filter((r) => !(r.path && r.duration_s < 1)).sort((a, b) => b.t_start - a.t_start).slice(0, LIVE_N);
     $('trLive').innerHTML = rows.length ? rows.map(rowHtml).join('')
       : '<div class="empty">' + (T.state.available === false ? 'Transcription is not available in this server.' : 'What is said on each call appears here as soon as the call ends.') + '</div>';
     $('trLiveState').textContent = T.state.state ? '· ' + (T.state.state === 'ready' ? 'Whisper ready' : T.state.state) : '';
@@ -110,6 +110,7 @@
     if (sel.dataset.html !== html) { sel.innerHTML = html; sel.dataset.html = html; }
     sel.value = String(value);
   }
+  window.keepMinutes = () => T.state.keep_min;
   function fillKeep() {
     const m = T.state.keep_min, list = m == null || KEEP.some((k) => k[0] === m) ? KEEP : [...KEEP, [m, keepName(m)]];
     document.querySelectorAll('.keepWrap').forEach((e) => e.classList.toggle('hidden', m == null));
@@ -156,7 +157,7 @@
     ws.onmessage = (e) => {
       heard = Date.now();
       const m = JSON.parse(e.data);
-      if (m.type === 'state') setState(m); else if (m.type === 'row') onRow(m.row); else if (m.type === 'purged') { L.clear(); resync(); }
+      if (m.type === 'state') setState(m); else if (m.type === 'row') onRow(m.row); else if (m.type === 'purged') { L.clear(); window.callsChanged(); resync(); }
     };
     ws.onclose = () => { if (sock === ws) { sock = null; setTimeout(connect, 3000); } };
     ws.onerror = () => ws.close();

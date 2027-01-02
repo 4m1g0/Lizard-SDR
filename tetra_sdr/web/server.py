@@ -77,6 +77,17 @@ async def api_state(request: web.Request):
     return web.Response(text=dumps(snap), content_type="application/json")
 
 
+async def api_calls(request: web.Request):
+    hub, q = request.app[HUB_KEY], request.query
+    try:
+        before = float(q["before"]) if "before" in q else None
+        limit = min(max(int(q.get("limit", 300)), 1), 2000)
+    except ValueError:
+        return web.Response(status=400, text="before and limit must be numbers")
+    page = await asyncio.get_running_loop().run_in_executor(None, lambda: dumps(hub.calls(before, limit)))
+    return web.Response(text=page, content_type="application/json")
+
+
 async def api_wav(request: web.Request):
     hub = request.app[HUB_KEY]
     q = request.query
@@ -205,6 +216,7 @@ def create_app(hub, token: str | None = None) -> web.Application:
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/state", api_state)
     app.router.add_get("/api/wav", api_wav)
+    app.router.add_get("/api/calls", api_calls)
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     app.router.add_static("/static", STATIC_DIR, show_index=False)
     return app
@@ -375,6 +387,9 @@ def synth_speech(duration: float, f0: float, seed: int, formants=((700, 90), (12
     return (out * fade).astype(np.int16)
 
 
+ANSWER = 3              # the one of DemoSource.SCENARIO that goes on with the call before it
+
+
 class DemoSource(threading.Thread):
     """Fake overlapping calls on TS2/TS3 so the UI can be explored without a radio."""
 
@@ -383,6 +398,7 @@ class DemoSource(threading.Thread):
         (2, 1001, 88491, 1.0, 7.0, False, 130.0),
         (3, 2002, 88386, 4.0, 8.0, False, 210.0),
         (2, 1001, 88633, 14.0, 5.0, False, 170.0),
+        (2, 1001, 88491, 19.1, 4.0, False, 130.0),          # answers in the same call
         (3, 2002, 88491, 21.0, 6.0, False, 125.0),
         (2, 3003, 90100, 29.0, 4.0, True, 150.0),
         (3, 1001, 88633, 31.0, 7.0, False, 190.0),
@@ -420,7 +436,7 @@ class DemoSource(threading.Thread):
             base = time.time()
             plan = [dict(tn=tn, group=g, talker=tk, start=base + s / self.speed, dur=d, enc=enc,
                          audio=None if enc else synth_speech(d, f0, seed=cycle * 10 + i),
-                         call_id=self._next_id(), sid=f"demo-{self._run}-{cycle}-{i}", sent=0, state=0)
+                         call_id=self._call_id if i == ANSWER else self._next_id(), answer=i == ANSWER, sid=f"demo-{self._run}-{cycle}-{i}", sent=0, state=0)
                     for i, (tn, g, tk, s, d, enc, f0) in enumerate(self.SCENARIO)]
             sds_at = base + 16.0 / self.speed
             sds_done = False
@@ -434,7 +450,8 @@ class DemoSource(threading.Thread):
                         continue
                     if c["state"] == 0:
                         c["state"] = 1
-                        self._event("call", f"D-SETUP  call={c['call_id']}  group/dest={c['group']}  "
+                        if not c["answer"]:
+                            self._event("call", f"D-SETUP  call={c['call_id']}  group/dest={c['group']}  "
                                             f"from={c['talker']}  point-to-multipoint (group)  simplex  "
                                             f"{'ENCRYPTED' if c['enc'] else 'clear'}",
                                     cmce="D-SETUP", call_id=c["call_id"], ssi=c["group"],
@@ -456,7 +473,8 @@ class DemoSource(threading.Thread):
                         c["sent"] += n_new
                     if done:
                         c["state"] = 2
-                        self._event("call", f"D-RELEASE  call={c['call_id']}  cause=0", cmce="D-RELEASE",
+                        if plan.index(c) != ANSWER - 1:
+                            self._event("call", f"D-RELEASE  call={c['call_id']}  cause=0", cmce="D-RELEASE",
                                     call_id=c["call_id"], disconnect_cause=0)
                 if not sds_done and now >= sds_at:
                     sds_done = True

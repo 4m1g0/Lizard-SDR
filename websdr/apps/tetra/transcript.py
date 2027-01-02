@@ -33,7 +33,8 @@ from ..scanner.stt import Job
 log = logging.getLogger("websdr.tetra.transcript")
 
 SETTLE_S = 3.0          # a segment counts as finished when it is flagged final, or this long after its last audio
-MIN_S = 1.0
+MIN_S = 1.0             # shorter ones are recorded but not transcribed
+SHORTEST_S = 0.2
 BEAT_S = 10.0
 TETRA_RATE = 8000
 SETTINGS_FILE = "tetra.json"
@@ -192,7 +193,7 @@ class TetraTranscript:
 
     def _handle(self, ch: str, buf, seg: dict) -> int:
         dur = seg["end"] - seg["start"]
-        if dur < self.min_s:
+        if dur < SHORTEST_S:
             return 0
         store: LogStore = self.get_store()
         extra = {"channel": ch, "group": seg.get("group"), "talker": seg.get("talker"), "sid": seg["sid"],
@@ -207,9 +208,10 @@ class TetraTranscript:
             self._notify(row)
             return 1
         pcm = buf.segment_audio(seg["start"], seg["end"])
-        if len(pcm) < self.min_s * TETRA_RATE:
+        if len(pcm) < SHORTEST_S * TETRA_RATE:
             return 0
-        on = self.is_enabled()                  # off: the call is recorded all the same
+        short = len(pcm) < self.min_s * TETRA_RATE
+        on = self.is_enabled() and not short    # the call is recorded all the same
         path = store.new_path(seg["start"], freq, "tetra", ch)
         w = WavWriter(path, TETRA_RATE)
         w.write(np.asarray(pcm, dtype="<i2"))
@@ -217,7 +219,7 @@ class TetraTranscript:
         row = store.add(t_start=seg["start"], t_end=seg["end"], freq_hz=freq, mode="tetra", label=label, source="tetra",
                         receiver="tetra", duration_s=round(len(pcm) / TETRA_RATE, 2), rate=TETRA_RATE, path=store.rel(path),
                         bytes=path.stat().st_size, extra=extra,
-                        **({"stt_status": "pending"} if on else {"stt_status": "disabled", "stt_reason": "recorded with the transcription off"}))
+                        **({"stt_status": "pending"} if on else {"stt_status": "disabled", "stt_reason": "too short to transcribe" if short else "recorded with the transcription off"}))
         buf.offload(seg["sid"], path)
         self.count += 1
         self._notify(row)

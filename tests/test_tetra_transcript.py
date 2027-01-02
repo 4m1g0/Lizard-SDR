@@ -68,8 +68,9 @@ def test_encrypted_short_and_disabled(tmp_path):
     hub.publish_audio(2, "e1", clock[0], voice(2.0), final=True)
     hub.publish_audio(3, "short", clock[0], voice(0.4), final=True)                  # too short to be speech
     clock[0] += 5
-    assert hook.poll(now=clock[0]) == 1
-    rows = store.query()[0]
+    assert hook.poll(now=clock[0]) == 2
+    short, *rows = sorted(store.query()[0], key=lambda r: r["duration_s"])
+    assert short["path"] and short["stt_status"] == "disabled" and "short" in short["stt_reason"]      # recorded, as everything
     assert len(rows) == 1 and rows[0]["path"] == "" and rows[0]["stt_status"] == "disabled" and "encrypted" in rows[0]["stt_reason"]
     assert svc.pending() == 0 and tr.calls == 0
     clock2, hub2, store2, svc2, hook2, _ = setup(tmp_path / "off", enabled=False)

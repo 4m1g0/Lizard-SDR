@@ -17,6 +17,10 @@ ENDED_LABEL_GRACE = 5.0   # an ended call still labels audio that is decoded jus
 FEED_MAX = 300
 CALLS_MAX = 100
 CALLS_IN_STATE = 30
+PAST_MAX = 5000        # calls without audio that are remembered
+ALL = "ALL"            # the channel that is all of them at the same time
+MIX_DELAY = 2.5        # s: each channel is decoded in pieces, and they have to wait for one another
+SAME_TURN = 1.0        # s of silence inside what one radio says
 AUTO_MIN_UNHEARD = 0.3
 
 _TS_BITS = ((8, 1), (4, 2), (2, 3), (1, 4))   # timeslot_assigned bitmask -> TN
@@ -164,6 +168,9 @@ class Listener:
             self._chunks = self._chunks[-16:]
             out.append((ch, cur, pcm))
             self._cursors[ch] = nxt
+            if ch == ALL:                            # heard in each of them too
+                for c in self.hub.channel_ids():
+                    self._cursors[c] = max(self.cursor(c), nxt)
             self._sent += dur
             self._last_audio = now
             self._quiet_ref = self._origin + self._sent     # silence starts when the last chunk finishes playing
@@ -190,11 +197,55 @@ class Listener:
 
     def _try_auto_switch(self, now: float) -> bool:
         ch = self.current
-        if now - self._quiet_ref < self.auto_silence:
+        if ch == ALL or now - self._quiet_ref < self.auto_silence:
             return False
         if self.hub._buffer(ch).unheard(self.cursor(ch)) > 1e-3:
             return False
         return self._pick_channel(now, exclude=ch) is not None
+
+
+class Mix:
+    """All the channels on one time line, read as if they were one ``ChannelBuffer``; the silences common to all are skipped."""
+
+    def __init__(self, hub: "Hub") -> None:
+        self.hub = hub
+
+    def _all(self) -> list[ChannelBuffer]:
+        return [self.hub._buffer(c) for c in self.hub.channel_ids()]
+
+    def _horizon(self) -> float:
+        return self.hub.wall() - MIX_DELAY
+
+    def read(self, cursor: float, max_seconds: float) -> tuple[np.ndarray | None, float]:
+        limit, first = self._horizon(), []
+        for b in self._all():
+            pcm, end = b.read(cursor, max_seconds)
+            if pcm is not None:
+                first.append((end - len(pcm) / SAMPLE_RATE, b, pcm))
+        t0 = min((t for t, _, _ in first), default=limit)
+        n = int(round(min(max_seconds, limit - t0) * SAMPLE_RATE))
+        if n <= 0:
+            return None, cursor
+        out, used = np.zeros(n, np.int32), 0
+        for t, b, pcm in first:
+            while pcm is not None:
+                i = int(round((t - t0) * SAMPLE_RATE))
+                if i >= n:
+                    break
+                k = min(len(pcm), n - i)
+                out[i:i + k] += pcm[:k]
+                used = max(used, i + k)
+                if i + k >= n:
+                    break
+                pcm, end = b.read(t + len(pcm) / SAMPLE_RATE, max_seconds)
+                t = end - (len(pcm) / SAMPLE_RATE if pcm is not None else 0.0)
+        return np.clip(out[:used], -32768, 32767).astype(np.int16), t0 + used / SAMPLE_RATE
+
+    def live_end(self) -> float:
+        return max(0.0, min(max((b.live_end() for b in self._all()), default=0.0), self._horizon()))
+
+    def unheard(self, cursor: float) -> float:
+        return max((b.unheard(cursor) for b in self._all()), default=0.0)
 
 
 class Hub:
@@ -208,6 +259,8 @@ class Hub:
         self._last_pub: dict[str, float] = {}
         self._calls: dict[int, dict] = {}
         self._tn_call: dict[int, int] = {}
+        self._past: deque = deque(maxlen=PAST_MAX)      # calls whose identifier was used again
+        self._mix = Mix(self)
         self._feed: deque = deque(maxlen=FEED_MAX)
         self._feed_total = 0
         self._net: dict = {}
@@ -237,29 +290,52 @@ class Hub:
         first = [t for t in (b.oldest() for b in self._buffers.values()) if t is not None]
         return min(max(MIN_SPAN, now - min(first) if first else 0.0), max(self.retention, 60.0))
 
-    def _recent(self) -> list[dict]:
-        """The last calls, newest first, each with where its audio is (``play``: channel, start and end; None if there is none).  Those of
-        which only the audio is left (a call identifier that was used again, an earlier run of the server) have their row too."""
-        rows = [{"t": c["t"], "call_id": c["call_id"], "group": c["group"], "caller": c["caller"], "talker": c["talker"],
-                 "encrypted": c["encrypted"], "tn": c["tn"], "state": c["state"], "play": None} for c in self._calls.values()]
-        by_id = {r["call_id"]: r for r in rows}
+    def _rows(self, limit: int | None = None) -> list[dict]:
+        """What was said, newest first: a row for each time that a radio talks, with where its audio is (``play``; None if it cannot be
+        heard), and the calls of which no voice was received.  ``limit`` None: everything that is kept."""
+        now, rows, voiced = self.clock(), [], {}
         for ch, buf in self._buffers.items():
-            for s in reversed(buf.latest(2 * CALLS_IN_STATE)):
+            last = None
+            for s in reversed(buf.latest(None if limit is None else 4 * limit)):
                 who = s["call"]
-                r = by_id.get(who.get("call_id"))
-                if r is None or s["start"] < r["t"] - 3.0:
-                    r = {"t": s["start"], "call_id": who.get("call_id"), "group": who.get("group"), "caller": None, "talker": who.get("talker"),
-                         "encrypted": bool(who.get("encrypted")), "tn": int(ch[2:]) if ch[2:].isdigit() else None, "state": "ended", "play": None}
-                    rows.append(r)
-                if s["audible"]:
-                    if r["play"] is None:
-                        r["play"] = {"channel": ch, "start": s["start"], "end": s["end"]}
-                    elif r["play"]["channel"] == ch:
+                cid = who.get("call_id")
+                voiced.setdefault(cid, []).append(s["start"])
+                c = self._calls.get(cid)
+                if c is not None and s["start"] < c["t"] - 3.0:
+                    c = None                         # the identifier is of another call now
+                live = not s["final"] and now - s["end"] < 3.0 and not (c and c["state"] == "ended")
+                same = (cid, who.get("group"), who.get("talker"), bool(who.get("encrypted")), s["audible"])
+                if last is not None and last[0] == same and s["start"] - last[1] < SAME_TURN:
+                    r = last[2]
+                    r["state"] = "active" if live else "ended"
+                    if r["play"]:
                         r["play"]["end"] = s["end"]
-        return sorted(rows, key=lambda c: c["t"], reverse=True)[:CALLS_IN_STATE]
+                else:
+                    r = {"t": s["start"], "call_id": cid, "group": who.get("group"), "caller": c["caller"] if c else None, "talker": who.get("talker"),
+                         "encrypted": bool(who.get("encrypted")), "tn": int(ch[2:]) if ch[2:].isdigit() else None,
+                         "state": "active" if live else "ended",
+                         "play": {"channel": ch, "start": s["start"], "end": s["end"]} if s["audible"] else None}
+                    rows.append(r)
+                last = (same, s["end"], r)
+        for c in (*self._past, *self._calls.values()):
+            end = c.get("ended_t", now) + ENDED_LABEL_GRACE
+            if c["t"] >= now - self.retention and not any(c["t"] - 3.0 <= t <= end for t in voiced.get(c["call_id"], ())):
+                rows.append({"t": c["t"], "call_id": c["call_id"], "group": c["group"], "caller": c["caller"], "talker": c["talker"],
+                             "encrypted": c["encrypted"], "tn": c["tn"], "state": c["state"], "play": None})
+        rows.sort(key=lambda r: r["t"], reverse=True)
+        return rows[:limit]
+
+    def calls(self, before: float | None = None, limit: int = 300) -> dict:
+        """A page of the list, from ``before`` to the past."""
+        with self._lock:
+            rows = self._rows()
+        old = [r for r in rows if before is None or r["t"] < before]
+        return {"calls": old[:limit], "more": len(old) > limit, "total": len(rows)}
 
     # ---- channels ------------------------------------------------------------------------------
-    def _buffer(self, ch: str) -> ChannelBuffer:
+    def _buffer(self, ch: str) -> "ChannelBuffer | Mix":
+        if ch == ALL:
+            return self._mix
         with self._lock:
             b = self._buffers.get(ch)
             if b is None:
@@ -285,6 +361,11 @@ class Hub:
             return None
         return {"call_id": c["call_id"], "group": c["group"], "talker": c["talker"], "encrypted": c["encrypted"]}
 
+    def label(self, tn: int) -> dict | None:
+        """Who talks now on this time slot, for a voice that is received now."""
+        with self._lock:
+            return self._call_for_tn(tn)
+
     def publish_audio(self, tn: int, sid: str, start: float, pcm, **kw) -> None:
         ch = f"TS{int(tn)}"
         with self._lock:
@@ -309,12 +390,12 @@ class Hub:
 
     def _on_cmce(self, d: dict, t: float) -> None:
         name, cid = d["cmce"], d.get("call_id")
-        if cid is None or name not in ("D-SETUP", "D-CONNECT", "D-TX-GRANTED", "D-RELEASE"):
+        if cid is None or name not in ("D-SETUP", "D-CONNECT", "D-TX-GRANTED", "D-TX-CEASED", "D-RELEASE"):
             return
         c = self._calls.get(cid)
         if c is not None and name == "D-SETUP" and c["state"] == "ended":
             # the network reuses call identifiers: a new set-up on an ended call is a new call
-            del self._calls[cid]
+            self._past.append(self._calls.pop(cid))
             for tn, owner in list(self._tn_call.items()):
                 if owner == cid:
                     del self._tn_call[tn]
@@ -323,20 +404,36 @@ class Hub:
             c = self._calls[cid] = {"t": t, "call_id": cid, "group": None, "caller": None, "talker": None,
                                     "encrypted": False, "tn": None, "tns": [], "state": "active"}
             while len(self._calls) > CALLS_MAX:
-                self._calls.pop(next(iter(self._calls)))
+                self._past.append(self._calls.pop(next(iter(self._calls))))
         if name == "D-RELEASE":
             c["state"], c["ended_t"] = "ended", self.clock()
             return
         c["state"] = "active"
         c.pop("ended_t", None)
-        if d.get("ssi") is not None:
-            c["group"] = d["ssi"]
+        to, grant = d.get("ssi"), d.get("transmission_grant")
+        # D-CONNECT, and the grant to the radio that asked for it, go to that radio and not to the group
+        alone = name == "D-CONNECT" or name == "D-TX-GRANTED" and grant == 0 and d.get("transmitting_party_ssi") is None
+        if to is not None and not alone and (name == "D-SETUP" or c["group"] is None):
+            c["group"] = to
         if name in ("D-SETUP", "D-CONNECT") and "encryption_flag" in d:
             c["encrypted"] = bool(d["encryption_flag"])
         if name == "D-SETUP" and d.get("calling_party_ssi") is not None:
-            c["caller"] = c["talker"] = d["calling_party_ssi"]
-        if name == "D-TX-GRANTED" and d.get("transmitting_party_ssi") is not None:
-            c["talker"] = d["transmitting_party_ssi"]
+            if c["caller"] != d["calling_party_ssi"]:                    # repeated for those who arrive late: it does not undo a grant
+                c["caller"] = c["talker"] = d["calling_party_ssi"]
+        if name == "D-CONNECT" and grant == 0 and to is not None and c["talker"] is None:
+            c["talker"] = to
+        if name == "D-TX-GRANTED":
+            who = d.get("transmitting_party_ssi")
+            if who is None and alone:
+                who = to
+            if who is not None:
+                c["talker"] = who
+        if name == "D-TX-CEASED":
+            c["talker"] = None                       # until the next grant nobody has the word: better unknown than the one before
+        tn = d.get("timeslot")
+        if not d.get("timeslot_assigned") and not c["tns"] and tn and self.clock() - self._last_pub.get(f"TS{tn}", -1e9) < ACTIVE_WINDOW:
+            c["tns"], c["tn"] = [tn], tn             # said on the traffic channel itself; the set-up was not received
+            self._tn_call[tn] = cid
         mask = d.get("timeslot_assigned")
         if mask:
             tns = [tn for bit, tn in _TS_BITS if mask & bit]
@@ -396,5 +493,5 @@ class Hub:
                 pc, behind = 0.0, 0.0
             player = {"channel": cur_ch, "cursor": pc, "behind": behind, "playing": l.playing(now),
                       "paused": l.paused, "auto": l.auto, "auto_silence": l.auto_silence}
-            calls = self._recent()
+            calls = self._rows(CALLS_IN_STATE)
         return {"type": "state", "now": now, "net": net, "channels": channels, "player": player, "calls": calls, "span": span}

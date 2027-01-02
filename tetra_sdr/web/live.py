@@ -18,6 +18,7 @@ FRAME_SECONDS = 0.06        # one traffic burst = two 30 ms speech frames = 480 
 GAP_SECONDS = 0.8           # silence on a traffic channel that ends a talk-spurt
 MAX_SPURT_SECONDS = 25.0
 REDECODE_FRAMES = 10        # ~0.6 s of new frames between incremental decodes
+NAME_SECONDS = 1.0          # the network may name who talks a little after the voice begins
 MIN_FRAMES = 4              # ignore blips shorter than ~0.25 s
 BAD_LIMIT = 0.5
 
@@ -26,7 +27,7 @@ _IDS = itertools.count(1)   # never repeated while the server runs: a radio that
 
 class _Spurt:
     __slots__ = ("sid", "tn", "key", "start_t", "last_t", "frames", "published", "mode", "queued",
-                 "final", "scheduled_n", "done")
+                 "final", "scheduled_n", "done", "call")
 
     def __init__(self, sid, tn, key, start_t):
         self.sid, self.tn, self.key, self.start_t, self.last_t = sid, tn, key, start_t, start_t
@@ -37,6 +38,12 @@ class _Spurt:
         self.final = False
         self.scheduled_n = 0
         self.done = False
+        self.call = None         # who talks, as the network said when it was received (it is decoded later)
+
+
+def _other(a: dict, b: dict) -> bool:
+    """Not the same radio, or not the same call, as far as both are known."""
+    return any(a[k] is not None and b[k] is not None and a[k] != b[k] for k in ("talker", "call_id"))
 
 
 class LiveVoice:
@@ -45,6 +52,7 @@ class LiveVoice:
             from .. import codec
             speech = codec.SpeechDecoder()
         self.hub = hub
+        self._label = getattr(hub, "label", None)
         self.speech = speech
         self.t0 = t0            # hub wall time that corresponds to stream time 0
         self.speed = speed      # stream seconds per wall second (1.0 for live)
@@ -66,14 +74,20 @@ class LiveVoice:
         if sp is not None and len(sp.frames) * FRAME_SECONDS >= MAX_SPURT_SECONDS:
             self._close(key)
             sp = None
+        tn = int(key[0]) if isinstance(key, tuple) else int(key)
+        call = self._label(tn) if self._label else None
+        if sp is not None and call and sp.call and len(sp.frames) * FRAME_SECONDS >= NAME_SECONDS and _other(sp.call, call):
+            self._close(key, cut=True)               # somebody else talks, without a silence between them
+            sp = None
         if sp is None:
-            tn = int(key[0]) if isinstance(key, tuple) else int(key)
             start = t
             prev = self._split_from.pop(key, None)
             if prev is not None and t - prev < 2 * GAP_SECONDS:       # continuation of a split spurt: keep the audio timeline contiguous
                 start = prev
             sp = _Spurt(f"{tn}-{next(_IDS)}", tn, key, start)
             self._open[key] = sp
+        if call and (call["talker"] is not None or sp.call is None or _other(sp.call, call)):
+            sp.call = call
         sp.frames.append(type4)
         sp.last_t = t
         if len(sp.frames) - sp.scheduled_n >= REDECODE_FRAMES:
@@ -94,9 +108,9 @@ class LiveVoice:
         self._jobs.put(None)
 
     # ------------------------------------------------------------------ internals
-    def _close(self, key) -> None:
+    def _close(self, key, cut: bool = False) -> None:
         sp = self._open.pop(key)
-        if len(sp.frames) * FRAME_SECONDS >= MAX_SPURT_SECONDS:
+        if cut or len(sp.frames) * FRAME_SECONDS >= MAX_SPURT_SECONDS:
             # split: the next spurt on this key starts where this one ends on the audio timeline
             self._split_from[key] = sp.start_t + len(sp.frames) * FRAME_SECONDS
         if len(sp.frames) >= MIN_FRAMES or sp.published:
@@ -138,12 +152,13 @@ class LiveVoice:
             return
         pcm, bad = self.speech.decode(frames)
         start = self.wall(sp.start_t)
+        who = {"call": sp.call} if self._label else {}
         if sp.mode is None:
             sp.mode = "bad" if bad > BAD_LIMIT else "audio"
         if sp.mode == "bad":
             self.hub.publish_audio(sp.tn, sp.sid, start, None, duration=len(frames) * FRAME_SECONDS,
-                                   ok=False, final=final)
+                                   ok=False, final=final, **who)
             return
         new = np.asarray(pcm[sp.published:], dtype=np.int16)
         sp.published += len(new)
-        self.hub.publish_audio(sp.tn, sp.sid, start, new, ok=True, final=final)
+        self.hub.publish_audio(sp.tn, sp.sid, start, new, ok=True, final=final, **who)

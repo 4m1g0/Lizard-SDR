@@ -235,10 +235,11 @@ class ChannelBuffer:
                                 "group": s.call.get("group"), "encrypted": enc, "n": 1})
             return out
 
-    def latest(self, count: int) -> list[dict]:
-        """The last calls, newest first: ``audible`` and the identity that the network gave."""
+    def latest(self, count: int | None = None) -> list[dict]:
+        """The last ``count`` segments (None: all), newest first, with the identity that the network gave."""
         with self._lock:
-            return [{"start": s.start, "end": s.end, "audible": s.audible and not s.call.get("encrypted"), "call": s.call} for s in self._segs[:-count - 1:-1]]
+            return [{"sid": s.sid, "start": s.start, "end": s.end, "final": s.final, "audible": s.audible and not s.call.get("encrypted"), "call": s.call}
+                    for s in (self._segs[::-1] if count is None else self._segs[:-count - 1:-1])]
 
     def segment_audio(self, start: float, end: float) -> np.ndarray:
         """Concatenated audible audio inside [start, end] (silences removed); used for WAV export."""

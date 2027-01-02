@@ -456,3 +456,94 @@ def test_listener_starts_by_itself_with_auto_on_and_respects_stop():
     assert lis.poll(clock.t) == [] and lis.current is None     # an explicit Stop is respected
     handle_command(lis, {"type": "select", "channel": "TS3", "from": "backlog"})
     assert lis.poll(clock.t) and lis.current == "TS3"
+
+
+def test_who_talks_in_a_call():
+    hub, clock = make()
+    tell = lambda name, **d: hub.on_event(ev("call", name, cmce=name, call_id=9, **d))
+    group, talker = lambda: hub.label(2)["group"], lambda: hub.label(2)["talker"]
+    tell("D-SETUP", ssi=500, calling_party_ssi=11, timeslot_assigned=4)
+    tell("D-CONNECT", ssi=11, transmission_grant=0)                       # to the radio that called, not to the group
+    assert (group(), talker()) == (500, 11)
+    tell("D-TX-CEASED", ssi=500)
+    assert (group(), talker()) == (500, None)                             # nobody has the word
+    tell("D-TX-GRANTED", ssi=22, transmission_grant=0)                    # to the one that asked for it
+    assert (group(), talker()) == (500, 22)
+    tell("D-SETUP", ssi=500, calling_party_ssi=11, timeslot_assigned=4)   # repeated for those who arrive late
+    assert (group(), talker()) == (500, 22)
+    tell("D-TX-GRANTED", ssi=500, transmission_grant=3, transmitting_party_ssi=33)
+    assert (group(), talker()) == (500, 33)
+
+
+def test_two_radios_in_a_call_are_two_rows():
+    """The second one answers at once; the voice is decoded late, when the network already names somebody else."""
+    from tetra_sdr.web import live
+
+    class Speech:
+        def decode(self, frames):
+            return np.full(len(frames) * 480, int(frames[0][0]), np.int16), 0.0
+    hub, clock = make()
+    grant = lambda who: hub.on_event(ev("call", "", cmce="D-TX-GRANTED", call_id=9, ssi=500, transmission_grant=3, transmitting_party_ssi=who))
+    hub.on_event(ev("call", "", cmce="D-SETUP", call_id=9, ssi=500, calling_party_ssi=11, timeslot_assigned=4))
+    lv = live.LiveVoice(hub, Speech(), t0=1000.0)
+    lv._jobs.put(None)                                       # nothing is decoded until the end
+    lv._worker.join()
+    for i in range(150):
+        if i in (50, 100):
+            grant({50: 22, 100: 33}[i])
+        lv.frame((2, 1), np.full(4, 1 + i // 50), i * 0.06)
+        clock.t = 1000.0 + i * 0.06
+    lv._worker = __import__("threading").Thread(target=lv._run, daemon=True)
+    lv._worker.start()
+    lv.finish()
+    rows = hub.snapshot(hub.new_listener())["calls"]
+    assert [(r["talker"], r["group"], round(r["play"]["end"] - r["play"]["start"], 1)) for r in rows] == [(33, 500, 3.0), (22, 500, 3.0), (11, 500, 3.0)]
+    for r, value in zip(rows, (3, 2, 1)):
+        assert set(hub.buffer("TS2").segment_audio(r["play"]["start"], r["play"]["end"] - 0.01)) == {value}
+
+
+def test_all_the_channels_at_the_same_time():
+    hub, clock = make()
+    hub.publish_audio(1, "a", 1000.0, tone(4.0, 100), final=True)
+    hub.publish_audio(2, "b", 1002.0, tone(4.0, 20), final=True)
+    hub.publish_audio(3, "c", 1050.0, tone(1.0, 3), final=True)
+    clock.t = 1100.0
+    lis = hub.new_listener()
+    lis.seek("ALL", 1001.0)
+    got = drive(hub, lis, clock, 8.0)
+    x = np.concatenate([p for _, _, p in got])
+    assert {c for c, _, _ in got} == {"ALL"} and lis.current == "ALL"
+    assert [int((x == v).sum()) for v in (100, 120, 20, 3)] == [R, 2 * R, 2 * R, R] and len(x) == 6 * R      # the common silence is skipped
+    s = hub.snapshot(lis)
+    assert s["player"]["channel"] == "ALL" and [c["id"] for c in s["channels"]] == ["TS1", "TS2", "TS3"]
+    assert all(c["unheard"] == 0 for c in s["channels"]) and s["player"]["behind"] == 0
+
+
+def test_all_channels_live_waits_for_the_slowest():
+    hub, clock = make()
+    lis = hub.new_listener()
+    lis.select("ALL")
+    got = []
+    for i in range(80):                                      # TS2 arrives 1 s later than TS1
+        clock.t = 1000.0 + i / 10
+        hub.publish_audio(1, "a", 1000.0, tone(0.1, 100))
+        if i >= 10:
+            hub.publish_audio(2, "b", 1000.0, tone(0.1, 20))
+        got += lis.poll(clock.t)
+    x = np.concatenate([p for _, _, p in got])
+    assert len(x) > 5 * R and set(x) == {120}                # none of TS2 was lost
+
+
+def test_the_list_has_all_that_is_kept():
+    hub = Hub(retention=43200, clock=lambda: 1_000_000.0)
+    for i in range(1500):
+        hub.restore(f"TS{1 + i % 3}", f"log{i}", 1_000_000.0 - 43_000 + 28 * i, 5.0, "x.wav", {"talker": i})
+    seen, before = [], None
+    while True:
+        p = hub.calls(before, 400)
+        seen += [c["talker"] for c in p["calls"]]
+        assert p["total"] == 1500
+        if not p["more"]:
+            break
+        before = p["calls"][-1]["t"]
+    assert seen == list(range(1499, -1, -1)) and len(hub.snapshot(hub.new_listener())["calls"]) == 30
