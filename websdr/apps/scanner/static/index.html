@@ -136,27 +136,16 @@
       </fieldset>
       <fieldset><legend>Recording and storage</legend>
         <label>WAV rate <select id="wav_rate"><option value="16000">16 kHz</option><option value="8000">8 kHz (smaller)</option></select></label>
-        <div class="muted">How long recordings are kept is chosen on the Scan tab, above the transmissions. ★ ones are always kept and do not count here.</div>
-        <label>Keep up to (GB, 0 = no limit) <input type="number" id="ret_gb" min="0" step="0.5"></label>
+        <div class="muted">How long recordings are kept is chosen on the Scan tab, above the transmissions. ★ ones are always kept. The limit of disk space is in 🗣, at the top.</div>
         <button class="btn small" id="purge">Apply retention now</button>
         <div class="lbl" style="margin-top:6px">Locked-out frequencies</div>
         <div id="lockout" class="chips"></div>
         <div class="row"><input type="text" id="lockIn" size="10" placeholder="MHz"><button class="btn small" id="lockAdd">Lock out</button></div>
       </fieldset>
-      <fieldset><legend>Transcription (OpenAI Whisper)</legend>
-        <label class="chk"><input type="checkbox" id="stt_enabled"> transcribe what is recorded</label>
-        <label>Model <select id="stt_model"></select></label>
-        <div id="sttModelNote" class="muted"></div>
-        <label>Language <select id="stt_language"><option value="auto">auto-detect</option><option value="es">Spanish (es)</option><option value="en">English (en)</option>
-          <option value="ca">Catalan (ca)</option><option value="gl">Galician (gl)</option><option value="eu">Basque (eu)</option><option value="fr">French (fr)</option><option value="pt">Portuguese (pt)</option></select></label>
-        <label class="wide">Initial prompt (vocabulary hint, empty = none)
-          <textarea id="stt_prompt" rows="3" maxlength="600" spellcheck="false"></textarea></label>
-        <button type="button" class="btn small" id="stt_prompt_reset">Restore default prompt</button>
+      <fieldset><legend>Transcription</legend>
+        <div class="muted">The language, the model and the usual words are the same for every application that records: they are in 🗣, at the top.</div>
+        <button type="button" class="btn small" id="openSpeech">🗣 Speech recognition…</button>
         <label>Hide below confidence <input type="number" id="stt_min_conf" min="0" max="1" step="0.05"></label>
-        <label>Queue length <input type="number" id="stt_queue" min="1" max="500"></label>
-        <label class="chk"><input type="checkbox" id="stt_allow_download"> allow downloading the model on first use</label>
-        <div id="sttBar" class="bar" hidden><div id="sttBarFill"></div></div>
-        <div id="sttHelp" class="muted"></div>
       </fieldset>
     </div>
     <p class="muted legal">Listening to and recording radio traffic is regulated. Comply with the law where you are: emergency services and

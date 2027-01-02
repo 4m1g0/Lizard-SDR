@@ -401,6 +401,7 @@ function renderSetup() {
   $('eraseAll').textContent = 'Erase everything, ★ too' + (asked === 'eraseAll' ? '  ?' : '');
 }
 $('rSetup').onclick = () => { asked = ''; renderSetup(); $('recDlg').showModal(); };
+$('openSpeech').onclick = () => { $('recDlg').close(); if (parent !== window && parent.openSpeech) parent.openSpeech(); else location.assign('../' + location.search + '#speech'); };
 $('recOn').onchange = () => change('api/recordings/settings', {record: $('recOn').checked});
 $('recMinutes').onclick = e => { const b = e.target.closest('[data-min]'); if (b) change('api/recordings/settings', {minutes: +b.dataset.min}); };
 for (const id of ['eraseSome', 'eraseAll']) $(id).onclick = () => {

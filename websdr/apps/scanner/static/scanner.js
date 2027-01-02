@@ -136,34 +136,10 @@ function renderStt(t) {
   chip.textContent = `Whisper ${t.model || ''} · ${dl ? Math.round(100 * pr.done / pr.total) + '%' : text}` + (t.queued ? ` · ${t.queued} queued` : '');
   chip.className = 'pill' + (t.state === 'offline' || t.state === 'error' ? ' bad' : t.state === 'ready' ? ' ok' : dl ? ' warn' : '');
   chip.title = (t.last_error || pr.message || 'Speech to text') + (t.rtf != null ? `\n${t.rtf}× real time` : '') + (t.dropped ? `\n${t.dropped} skipped (queue full)` : '');
-  const help = $('sttHelp'), bar = $('sttBar');
-  bar.hidden = !dl;
-  if (dl) $('sttBarFill').style.width = `${Math.min(100, 100 * pr.done / pr.total).toFixed(1)}%`;
-  help.innerHTML = (dl ? `Downloading ${esc(pr.file)}: ${(pr.done / 1e6).toFixed(0)} / ${(pr.total / 1e6).toFixed(0)} MB` + (pr.speed ? ` (${(pr.speed / 1e6).toFixed(1)} MB/s)` : '') : esc(pr.message || '')) +
-    (t.state === 'offline' || t.state === 'error' ? '<br><b>' + esc(t.last_error || pr.message) + '</b>' : '') + `<br>Models are stored in <code>${esc(t.models_dir || '')}</code>`;
-  const sel = $('stt_model');
-  if (!sel.options.length && t.models) {
-    for (const mo of t.models) sel.add(new Option(`${mo.id} (~${mo.download_mb} MB)`, mo.id));
-    sel.dataset.info = JSON.stringify(t.models);
-    if (sel.dataset.want) sttSetModel(sel.dataset.want);
-  }
-  sttModelNote();
 }
-function sttModelNote() {
-  const sel = $('stt_model'), note = $('sttModelNote');
-  if (!sel.dataset.info) return;
-  const mo = JSON.parse(sel.dataset.info).find((x) => x.id === sel.value);
-  note.textContent = mo ? `${mo.note}. Downloaded automatically on first use (~${mo.download_mb} MB).` : '';
-}
-function sttSetModel(v) {
-  const sel = $('stt_model');
-  sel.dataset.want = v;
-  if (!sel.options.length) return;
-  if (![...sel.options].some((o) => o.value === v)) sel.add(new Option(v, v));
-  sel.value = v; sttModelNote();
-}
-$('stt_model').addEventListener('change', sttModelNote);
-$('sttChip').onclick = () => { selectTab('settings'); $('advanced').open = true; };
+// The settings that are common to several applications are in the shell.  Without it (this page alone in a tab) it is opened.
+const openSpeech = () => { if (parent !== window && parent.openSpeech) parent.openSpeech(); else location.assign('../' + location.search + '#speech'); };
+$('sttChip').onclick = $('openSpeech').onclick = openSpeech;
 
 function curSession() { const e = S.state && S.state.engine; return e && e.sessions.length ? e.sessions[e.sessions.length - 1] : null; }
 function renderStatus() {
@@ -507,10 +483,7 @@ function fillSettings() {
     const v = c[k];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v == null ? '' : v;
   }
-  const sel = (el, v) => { if (![...el.options].some((o) => o.value === v)) el.add(new Option(v, v)); el.value = v; };
-  $('stt_enabled').checked = c.stt.enabled; sttSetModel(c.stt.model); sel($('stt_language'), c.stt.language);
-  $('stt_prompt').value = c.stt.prompt || ''; $('stt_min_conf').value = c.stt.min_conf; $('stt_queue').value = c.stt.queue; $('stt_allow_download').checked = c.stt.allow_download;
-  $('ret_gb').value = c.retention.max_gb;
+  $('stt_min_conf').value = c.stt.min_conf;
   fillEntries();
   if (S.state && S.state.engine) renderLock(S.state.engine);
   const e = S.estimate; $('entryEst').textContent = e ? `Currently ${e.channels} channels, about ${e.cycle_s} s per cycle.` : '';
@@ -528,9 +501,7 @@ async function saveSettings() {
     min_tx_s: +fld.min_tx_s.value, max_tx_s: +fld.max_tx_s.value, priority_period_s: +fld.priority_period_s.value, temp_lockout_s: +fld.temp_lockout_s.value,
     sample_rate: +fld.sample_rate.value, max_extra: +fld.max_extra.value, gain: fld.gain.value.trim() === '' ? null : +fld.gain.value, wav_rate: +fld.wav_rate.value,
     ranges: ent.ranges, channels: ent.channels,
-    stt: {enabled: $('stt_enabled').checked, model: $('stt_model').value, prompt: $('stt_prompt').value, language: $('stt_language').value,
-          min_conf: +$('stt_min_conf').value, queue: +$('stt_queue').value, allow_download: $('stt_allow_download').checked},
-    retention: {max_gb: +$('ret_gb').value},
+    stt: {min_conf: +$('stt_min_conf').value},
   };
   try {
     const j = await post('config', upd);
@@ -561,7 +532,6 @@ $('entries').addEventListener('input', (e) => {                                 
 $('lockAdd').onclick = () => { const f = Math.round(parseFloat($('lockIn').value.replace(',', '.')) * 1e6); if (f) { send({type: 'lockout', freq_hz: f, on: true}); $('lockIn').value = ''; } };
 $('lockout').onclick = (e) => { const b = e.target.closest('[data-unlock]'); if (b) send({type: 'lockout', freq_hz: +b.dataset.unlock, on: false}); };
 $('purge').onclick = async () => { await saveSettings(); const r = await post('purge').catch((x) => (banner(x.message, 5000), null)); if (r) $('saveMsg').textContent = r.removed + ' rows removed'; };
-$('stt_prompt_reset').addEventListener('click', () => { api('stt').then((d) => { $('stt_prompt').value = d.default_prompt; unsaved(); }); });
 
 /* ---- import / export of the list */
 $('expList').onclick = () => {
