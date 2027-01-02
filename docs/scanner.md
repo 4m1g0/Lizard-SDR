@@ -112,7 +112,8 @@ its `demo/` subdirectory), plain WAV 16-bit mono 16 kHz (8 kHz optional), and `s
 ☆ on a row makes it a **favourite** (★): neither the time nor the GB limit removes it (it does not count for the GB limit), and *Delete matching* leaves
 it; its own ✕ deletes it after asking. Removing the ★ starts its age again. Recordings that existed before this version count their age from the first
 start of the new one, so none vanishes on upgrading. Expired recordings lose audio and text. The limits are applied every 30 s while the server runs,
-when the choice changes and with *Apply retention now*; in `settings.json` the time is `retention.days` (may be a fraction).
+when the choice changes and with *Apply retention now*; in `settings.json` the time is `retention.days` (may be a fraction);
+`retention.sources` = `{"<source>": days}` gives the calls of one decoder (the `source` of the row, e.g. `dmr`) a time of their own, `null` removes it.
 Deleting a row deletes its WAV. Nothing is created on disk until the app is used.
 
 ## Transcription

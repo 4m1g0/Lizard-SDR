@@ -385,16 +385,21 @@ class LogStore:
                 except OSError:
                     pass
 
-    def purge(self, days: float = 0, max_bytes: float = 0, now: float | None = None) -> int:
+    def purge(self, days: float = 0, max_bytes: float = 0, now: float | None = None, sources: dict | None = None) -> int:
         """Retention of what is not a favourite: remove rows (and files) whose age passes ``days`` (may be a fraction) and, oldest first,
-        until their audio fits in ``max_bytes`` (0 = no limit).  Returns the number of rows removed."""
+        until their audio fits in ``max_bytes`` (0 = no limit).  ``sources`` = {source: days} for those with a time of their own.
+        Returns the number of rows removed."""
         now = self.clock() if now is None else now
         removed = 0
-        if days and days > 0:
-            with self._lock:
-                ids = [r[0] for r in self.db.execute("SELECT id FROM tx WHERE kept = 0 AND COALESCE(age_from, t_end) < ?", (now - days * 86400,))]
-                if ids:
-                    removed += self.delete(ids=ids)
+        own = dict(sources or {})
+        rules = [(f"source NOT IN ({','.join('?' * len(own))})", list(own), days)] + [("source = ?", [s], d) for s, d in own.items()]
+        for cond, args, limit in rules:
+            if limit and limit > 0:
+                with self._lock:
+                    ids = [r[0] for r in self.db.execute(f"SELECT id FROM tx WHERE kept = 0 AND {cond} AND COALESCE(age_from, t_end) < ?",
+                                                         [*args, now - limit * 86400])]
+                    if ids:
+                        removed += self.delete(ids=ids)
         if max_bytes and max_bytes > 0:
             with self._lock:
                 total = self.db.execute("SELECT COALESCE(SUM(bytes),0) FROM tx WHERE kept = 0").fetchone()[0]
