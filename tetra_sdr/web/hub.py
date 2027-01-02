@@ -12,7 +12,7 @@ from .store import SAMPLE_RATE, ChannelBuffer
 CHUNK = 0.1            # seconds of audio per chunk handed to the transport
 LEAD = 0.4             # how far ahead of real time a client is fed
 ACTIVE_WINDOW = 1.5    # a channel is "active" if audio was published this recently
-TIMELINE_WINDOW = 600.0
+MIN_SPAN = 300.0
 ENDED_LABEL_GRACE = 5.0   # an ended call still labels audio that is decoded just after its release
 FEED_MAX = 300
 CALLS_MAX = 100
@@ -33,7 +33,6 @@ class Listener:
         self.auto_silence = 5.0
         self.hold = False                     # True after an explicit Stop: do not pick a channel by itself
         self.paused = False
-        self.window = TIMELINE_WINDOW         # s of the past whose calls are listed for its time bars
         self.gen = 0
         self._cursors: dict[str, float] = {}
         self._origin: float | None = None     # wall time at which the current run of chunks started playing
@@ -202,6 +201,7 @@ class Hub:
     def __init__(self, carrier: str = "", retention: float = 1800.0, clock=time.time):
         self.carrier = carrier
         self.retention = retention
+        self.ram: float | None = None
         self.clock = clock
         self._lock = threading.RLock()
         self._buffers: dict[str, ChannelBuffer] = {}
@@ -216,20 +216,54 @@ class Hub:
     def wall(self) -> float:
         return self.clock()
 
-    def set_retention(self, seconds: float) -> None:
-        """How much audio of each channel can be heard again; a shorter time frees the rest at once."""
+    def set_retention(self, seconds: float, ram: float | None = None) -> None:
+        """How far back the audio of each channel can be heard; what is saved in no file stays at most ``ram`` s in memory."""
         with self._lock:
-            self.retention = float(seconds)
+            self.retention, self.ram = float(seconds), ram
             for b in self._buffers.values():
-                b.retention = self.retention
+                b.retention, b.ram = self.retention, ram
                 b.prune(self.clock())
+
+    def drop_missing(self) -> None:
+        with self._lock:
+            for b in self._buffers.values():
+                b.drop_missing()
+
+    def restore(self, ch: str, *args) -> bool:
+        return self._buffer(ch).restore(*args)
+
+    def span(self, now: float) -> float:
+        """Seconds that the time bars show: all that is kept, from the oldest call on."""
+        first = [t for t in (b.oldest() for b in self._buffers.values()) if t is not None]
+        return min(max(MIN_SPAN, now - min(first) if first else 0.0), max(self.retention, 60.0))
+
+    def _recent(self) -> list[dict]:
+        """The last calls, newest first, each with where its audio is (``play``: channel, start and end; None if there is none).  Those of
+        which only the audio is left (a call identifier that was used again, an earlier run of the server) have their row too."""
+        rows = [{"t": c["t"], "call_id": c["call_id"], "group": c["group"], "caller": c["caller"], "talker": c["talker"],
+                 "encrypted": c["encrypted"], "tn": c["tn"], "state": c["state"], "play": None} for c in self._calls.values()]
+        by_id = {r["call_id"]: r for r in rows}
+        for ch, buf in self._buffers.items():
+            for s in reversed(buf.latest(2 * CALLS_IN_STATE)):
+                who = s["call"]
+                r = by_id.get(who.get("call_id"))
+                if r is None or s["start"] < r["t"] - 3.0:
+                    r = {"t": s["start"], "call_id": who.get("call_id"), "group": who.get("group"), "caller": None, "talker": who.get("talker"),
+                         "encrypted": bool(who.get("encrypted")), "tn": int(ch[2:]) if ch[2:].isdigit() else None, "state": "ended", "play": None}
+                    rows.append(r)
+                if s["audible"]:
+                    if r["play"] is None:
+                        r["play"] = {"channel": ch, "start": s["start"], "end": s["end"]}
+                    elif r["play"]["channel"] == ch:
+                        r["play"]["end"] = s["end"]
+        return sorted(rows, key=lambda c: c["t"], reverse=True)[:CALLS_IN_STATE]
 
     # ---- channels ------------------------------------------------------------------------------
     def _buffer(self, ch: str) -> ChannelBuffer:
         with self._lock:
             b = self._buffers.get(ch)
             if b is None:
-                b = self._buffers[ch] = ChannelBuffer(self.retention)
+                b = self._buffers[ch] = ChannelBuffer(self.retention, self.ram)
             return b
 
     def channel_ids(self) -> list[str]:
@@ -339,7 +373,7 @@ class Hub:
                    "freq_hz": None, "encryption": None, "bursts_ok": 0, "bursts_bad": 0, "traffic_slots": 0,
                    "freq_error_hz": 0.0, "source": "", "carrier": self.carrier}
             net.update(self._net)
-            channels = []
+            channels, span = [], self.span(now)
             for ch in sorted(self._buffers):
                 buf = self._buffers[ch]
                 tn = int(ch[2:]) if ch[2:].isdigit() else None
@@ -352,7 +386,7 @@ class Hub:
                     "live_end": live_end,
                     "unheard": buf.unheard(cur),
                     "cursor": cur,
-                    "segments": buf.timeline(now - l.window),
+                    "segments": buf.overview(now - span, span),
                 })
             cur_ch = l.current
             if cur_ch is not None:
@@ -362,8 +396,5 @@ class Hub:
                 pc, behind = 0.0, 0.0
             player = {"channel": cur_ch, "cursor": pc, "behind": behind, "playing": l.playing(now),
                       "paused": l.paused, "auto": l.auto, "auto_silence": l.auto_silence}
-            recent = sorted(self._calls.values(), key=lambda c: c["t"], reverse=True)[:CALLS_IN_STATE]
-            calls = [{"t": c["t"], "call_id": c["call_id"], "group": c["group"], "caller": c["caller"],
-                      "talker": c["talker"], "encrypted": c["encrypted"], "tn": c["tn"], "state": c["state"]}
-                     for c in recent]
-        return {"type": "state", "now": now, "net": net, "channels": channels, "player": player, "calls": calls}
+            calls = self._recent()
+        return {"type": "state", "now": now, "net": net, "channels": channels, "player": player, "calls": calls, "span": span}

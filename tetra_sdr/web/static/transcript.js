@@ -111,16 +111,9 @@
     sel.value = String(value);
   }
   function fillKeep() {
-    const s = T.state, own = s.keep_own ? s.keep_min : null;
-    $('bufWrap').classList.toggle('hidden', !s.buffer_choices);
-    $('keepWrap').classList.toggle('hidden', s.keep_min == null);
-    if (s.buffer_choices) options($('bufMin'), [...new Set([...s.buffer_choices, s.buffer_min])].sort((a, b) => a - b).map((m) => [m, keepName(m)]), s.buffer_min);
-    if (s.buffer_min) window.barLimit(s.buffer_min);
-    if (s.keep_min != null) {
-      const list = [['', `As the Auto Scanner (${keepName(s.keep_common)})`], ...KEEP];
-      if (own != null && !KEEP.some((k) => k[0] === own)) list.push([own, keepName(own)]);
-      options($('trKeep'), list, own ?? '');
-    }
+    const m = T.state.keep_min, list = m == null || KEEP.some((k) => k[0] === m) ? KEEP : [...KEEP, [m, keepName(m)]];
+    document.querySelectorAll('.keepWrap').forEach((e) => e.classList.toggle('hidden', m == null));
+    if (m != null) document.querySelectorAll('.keepSel').forEach((sel) => options(sel, list, m));
   }
   async function post(path, body) {
     try {
@@ -131,12 +124,11 @@
     return null;
   }
   async function setting(sel, body) { sel.blur(); const s = await post('/settings', body); if (s) setState(s); else fillKeep(); }
-  $('bufMin').addEventListener('change', (e) => setting(e.target, { buffer_min: +e.target.value }));
-  $('trKeep').addEventListener('change', (e) => {
-    const sel = e.target, s = T.state, m = sel.value === '' ? null : +sel.value, next = m ?? s.keep_common;
-    if (next && (!s.keep_min || next < s.keep_min) && !confirm(`Calls without ★ older than ${keepName(next)} will be deleted now. Continue?`)) { sel.blur(); fillKeep(); return; }
+  document.querySelectorAll('.keepSel').forEach((sel) => sel.addEventListener('change', () => {
+    const m = +sel.value, old = T.state.keep_min;
+    if (m && (!old || m < old) && !confirm(`Recordings and texts without ★ older than ${keepName(m)} will be deleted now. Continue?`)) { sel.blur(); fillKeep(); return; }
     setting(sel, { keep_min: m });
-  });
+  }));
   async function star(r) { const n = r && await post(`/keep/${r.id}`, { kept: !r.kept }); if (n) { if (L.has(n.id)) L.set(n.id, n); if (T.rows.has(n.id)) T.rows.set(n.id, n); render(); } }
 
   /* ---- live updates */

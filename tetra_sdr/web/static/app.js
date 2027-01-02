@@ -2,7 +2,7 @@
 /* TETRA monitor front-end. */
 
 const TOKEN = new URLSearchParams(location.search).get('token');
-let WINDOW_S = 300;              // timeline window
+let WINDOW_S = 300;              // what the time bars show: the server says it, all that is kept
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -21,19 +21,6 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const qs = (o) => { if (TOKEN) o.token = TOKEN; return new URLSearchParams(o).toString(); };
 const num = (v) => (v === null || v === undefined) ? '—' : v;
 
-/* ---------- how much of the past the bars show ---------- */
-const BARS = [5, 15, 30, 60, 120];
-let barMax = 30;
-function setBar(min) {
-  const list = BARS.filter((m) => m <= Math.max(barMax, 5)), sel = $('barMin');
-  WINDOW_S = (list.includes(min) ? min : list[list.length - 1]) * 60;
-  sel.innerHTML = list.map((m) => `<option value="${m}">${m < 60 ? m + ' min' : m / 60 + ' h'}</option>`).join('');
-  sel.value = String(WINDOW_S / 60);
-  send({ type: 'window', seconds: WINDOW_S });
-}
-const savedBar = () => { try { return +localStorage.getItem('tetra.bar') || 5; } catch (e) { return 5; } };
-window.barLimit = (min) => { if (min !== barMax) { barMax = min; setBar(savedBar()); } };      // no more than what the server keeps
-
 /* ---------- websocket ---------- */
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -44,7 +31,7 @@ function connect() {
   ws.binaryType = 'arraybuffer';
   S.ws = ws;
   ws.onopen = () => {
-    S.retry = 0; setConn(true); setBar(savedBar());
+    S.retry = 0; setConn(true);
     S.gen = 0;                                   // the server counts from the beginning for each connection: the old number would discard all the sound
     const p = S.state && S.state.player;         // it was connected before: go on with the same channel
     if (!p) return;
@@ -134,6 +121,7 @@ function updateAudioUi() {
 function onState(m) {
   S.state = m; S.stateAt = Date.now() / 1000;
   S.skew = m.now - S.stateAt;
+  WINDOW_S = m.span || 300;
   renderNet(m.net);
   renderChannels(m);
   renderPlayer(m);
@@ -248,6 +236,7 @@ function renderChannels(m) {
 /* ---------- timelines ---------- */
 function segColor(s) { return s.encrypted ? '#ff6b6b' : s.ok ? '#3ddc97' : '#ffb84d'; }
 
+const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
 function drawTimeline(ch) {
   const c = S.cards[ch.id];
   if (!c) return;
@@ -259,9 +248,10 @@ function drawTimeline(ch) {
   const now = serverNow(), t0 = now - WINDOW_S;
   const X = (t) => (t - t0) / WINDOW_S * w;
   g.strokeStyle = '#243040'; g.fillStyle = '#5d6a7c'; g.font = '10px system-ui'; g.lineWidth = 1;
-  for (let s = WINDOW_S / 5; s < WINDOW_S; s += WINDOW_S / 5) {
+  const step = STEPS.find((s) => WINDOW_S / s <= 5.5) || Math.ceil(WINDOW_S / 5 / 86400) * 86400;
+  for (let s = step; s < WINDOW_S; s += step) {
     const x = X(now - s) | 0; g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, h); g.stroke();
-    g.fillText(`-${s / 60} min`, x + 3, h - 4);
+    g.fillText(s < 3600 ? `-${s / 60} min` : s < 86400 ? `-${+(s / 3600).toFixed(1)} h` : `-${+(s / 86400).toFixed(1)} d`, x + 3, h - 4);
   }
   const sel = S.sel[ch.id];
   for (const s of ch.segments) {
@@ -310,7 +300,7 @@ function timelineClick(id, e) {
 function updateDl(id) {
   const c = S.cards[id], s = S.sel[id];
   if (!c) return;
-  if (s && s.ok && !s.encrypted) {
+  if (s && s.ok && !s.encrypted && !(s.n > 1)) {
     c.dl.href = 'api/wav?' + qs({ channel: id, start: s.start, end: s.end });
     c.dl.textContent = `⬇ WAV ${fmtClock(s.start)} (${fmtDur(s.end - s.start)})`;
     c.dl.classList.remove('hidden');
@@ -341,12 +331,26 @@ window.nowPlaying = () => {
 /* ---------- calls & feed ---------- */
 function renderCalls(calls) {
   // the server already sends the calls newest first
-  const rows = calls.slice(0, 15).map((c) => `<tr>
-    <td>${fmtClock(c.t)}</td><td>${c.tn ? 'TS' + c.tn : '—'}</td>
+  const p = S.state.player || {};
+  const html = calls.map((c, i) => {
+    const on = c.play && p.playing && p.channel === c.play.channel && p.cursor >= c.play.start && p.cursor <= c.play.end + 0.3;
+    return `<tr data-i="${i}" class="${c.play ? 'can' : ''}${on ? ' on' : ''}">
+    <td>${c.t < serverNow() - 86400 ? new Date(c.t * 1000).toLocaleDateString([], { day: 'numeric', month: 'numeric' }) + ' ' : ''}${fmtClock(c.t)}</td><td>${c.tn ? 'TS' + c.tn : '—'}</td>
     <td>${num(c.group)}</td><td>${num(c.talker || c.caller)}${c.encrypted ? ' 🔒' : ''}</td>
-    <td class="st-${c.state}">${c.state === 'active' ? '● active' : 'ended'}</td></tr>`).join('');
-  $('calls').querySelector('tbody').innerHTML = rows || '<tr><td colspan="5" style="color:var(--mute)">No calls yet</td></tr>';
+    <td class="st-${c.state}">${c.state === 'active' ? '● active' : 'ended'}</td>
+    <td>${c.play ? `<button class="pb" title="Hear it again" aria-label="Hear it again">${on ? '🔊' : '▶'}</button>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="6" style="color:var(--mute)">No calls yet</td></tr>';
+  S.calls = calls;
+  if (html !== S.callsHtml) { S.callsHtml = html; $('calls').querySelector('tbody').innerHTML = html; }      // a row that is replaced while it is pressed loses the click
 }
+$('calls').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.can'), c = tr && S.calls[+tr.dataset.i];
+  if (!c || !c.play) return;
+  enableAudio();
+  send({ type: 'seek', channel: c.play.channel, t: c.play.start });
+  send({ type: 'select', channel: c.play.channel, from: 'backlog' });
+  if (S.state.player && S.state.player.paused) send({ type: 'pause', paused: false });
+});
 
 function onEvent(m) {
   S.feed.unshift(m);
@@ -385,7 +389,6 @@ $('autoOn').onchange = sendAuto;
 $('autoSec').onchange = sendAuto;
 
 setInterval(() => { if (S.state) S.state.channels.forEach(drawTimeline); }, 250);
-$('barMin').addEventListener('change', (e) => { const m = +e.target.value; try { localStorage.setItem('tetra.bar', m); } catch (x) { /* private mode */ } setBar(m); });
 setInterval(updateAudioUi, 1000);
 connect();
 setInterval(() => {                              // the state comes every second: a long silence is a connection that died without notice

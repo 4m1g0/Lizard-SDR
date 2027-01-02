@@ -58,11 +58,8 @@
 <main id="monitorView">
   <section>
     <h2 data-i="TETRA carries up to four conversations on one frequency, one in each time slot (TS1 to TS4). Each card is one of them.">Channels <small id="chanCount"></small></h2>
-    <div class="keep">
-      <label>Bars show <select id="barMin"></select></label>
-      <label class="hidden" id="bufWrap"><span data-i="How far back you can go in the audio of each channel. It is kept in the memory of the server, and a longer time takes more of it.">Keep audio</span>
-        <select id="bufMin"></select></label>
-    </div>
+    <label class="keep keepWrap hidden"><span data-i="One time for everything: the recordings, their text and how far back the bars and the list of calls go. Then they are deleted, except the calls with ★ in the Transcript.">Keep everything for</span>
+      <select class="keepSel" aria-label="Keep everything for"></select></label>
     <div id="channels" class="channels">
       <div class="empty">Waiting for voice activity on any channel…</div>
     </div>
@@ -70,10 +67,10 @@
 
   <div class="cols">
     <section>
-      <h2>Recent calls</h2>
+      <h2 data-i="Press a call to hear it again; what came after it on that time slot follows.">Recent calls</h2>
       <div class="tablewrap">
         <table id="calls">
-          <thead><tr><th>Time</th><th title="TS is the time slot">Time slot</th><th title="GSSI: number of the group called">Group (GSSI)</th><th title="ISSI: number of the radio that talks">Talker (ISSI)</th><th>State</th></tr></thead>
+          <thead><tr><th>Time</th><th title="TS is the time slot">Time slot</th><th title="GSSI: number of the group called">Group (GSSI)</th><th title="ISSI: number of the radio that talks">Talker (ISSI)</th><th>State</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -94,7 +91,7 @@
   <section class="trpanel">
     <div class="trhead">
       <h2 data-i="GSSI is the number of the group called, ISSI the number of the radio that talked, conf how sure the speech recognition is.">Transcript <small id="trCount"></small></h2>
-      <label class="switch" title="Transcribe every finished, non-encrypted call with Whisper (remembered)">
+      <label class="switch" title="Write down what is said on every finished, non-encrypted call with Whisper (remembered). Calls are recorded either way">
         <input type="checkbox" id="trOn" checked> <span>Transcribe calls</span></label>
       <span id="trState" class="chip"></span>
     </div>
@@ -106,8 +103,8 @@
         <select id="trGroup" aria-label="Talkgroup (GSSI)"><option value="">All talkgroups</option></select></div></div>
       <div class="grp"><span class="lbl">Speech to text</span><div class="row">
         <button class="btn small" id="trRetry" title="Transcribe the calls that were waiting for the model">Transcribe pending</button></div></div>
-      <div class="grp hidden" id="keepWrap"><span class="lbl" data-i="Calls without ★ are deleted, with their audio and text, when this time has passed. Press ☆ on a call to keep it for good.">Keep recordings</span><div class="row">
-        <select id="trKeep" aria-label="Keep recordings"></select></div></div>
+      <div class="grp keepWrap hidden"><span class="lbl" data-i="One time for everything: the recordings, their text and the time bars of the Monitor. Press ☆ on a call to keep it for good.">Keep everything for</span><div class="row">
+        <select class="keepSel" aria-label="Keep everything for"></select></div></div>
       <div class="grp"><span class="lbl">Export the log</span><div class="row">
         <a class="btn small" id="trCsv" href="#">Export CSV</a>
         <a class="btn small" id="trJson" href="#">Export JSON</a></div></div>

@@ -86,16 +86,64 @@ def test_undecodable_segment_in_timeline_but_not_read():
     assert b.live_end() == pytest.approx(107.0)
 
 
-def test_each_page_chooses_how_much_past_it_lists():
-    from tetra_sdr.web.server import handle_command
-    now = [10_000.0]
-    hub = Hub(retention=7200, clock=lambda: now[0])
-    hub.publish_audio(1, "old", now[0] - 3000, np.ones(8000, np.int16), final=True)
-    hub.publish_audio(1, "new", now[0] - 100, np.ones(8000, np.int16), final=True)
-    a, b = hub.new_listener(), hub.new_listener()
-    handle_command(a, {"type": "window", "seconds": 3600})
-    sids = lambda l: [s["sid"] for s in hub.snapshot(l)["channels"][0]["segments"]]
-    assert sids(a) == ["old", "new"] and sids(b) == ["new"]
+def _wav(path, pcm):
+    import wave
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(R)
+        w.writeframes(pcm.astype("<i2").tobytes())
+
+
+def test_saved_audio_leaves_the_memory_and_is_still_heard(tmp_path):
+    b = ChannelBuffer(retention=1e6, ram=60)
+    for i in range(3):
+        b.publish(f"s{i}", 100.0 + 10 * i, tone(2, i + 1), final=True)
+    _wav(tmp_path / "0.wav", tone(2, 1)), _wav(tmp_path / "1.wav", tone(1, 2))
+    b.offload("s0", tmp_path / "0.wav")
+    b.offload("s1", tmp_path / "1.wav")                       # not the same audio: stays in memory
+    assert [s.buf is None for s in b._segs] == [True, False, False]
+    assert b.restore("log9", 50.0, 2.0, tmp_path / "0.wav", {"group": 7}) and not b.restore("log8", 100.0, 2.0, None, {})
+    pcm = b.segment_audio(0, 200)
+    assert [int(pcm[i * 2 * R]) for i in range(4)] == [1, 1, 2, 3] and len(pcm) == 8 * R
+    b.publish("s0", 100.0, tone(1, 9), final=True)            # more of a call that was taken for finished
+    assert b._by_sid["s0"].n == 3 * R and b._by_sid["s0"].path is None
+    b.publish("enc", 130.0, tone(2), final=True, call={"encrypted": True})
+    b.prune(1000.0)                                           # what is in no file goes after ``ram`` s, except the mark of an encrypted one
+    assert [(s.sid, s.ok) for s in b._segs] == [("log9", True), ("enc", False)] and b._by_sid["enc"].end == 132.0
+    (tmp_path / "0.wav").unlink()
+    b.drop_missing()
+    assert [s.sid for s in b._segs] == ["enc"] and b.segment_audio(0, 200).size == 0
+
+
+def test_the_bars_show_all_that_is_kept_and_join_what_touches():
+    now = [1_000_000.0]
+    hub = Hub(retention=1e11, clock=lambda: now[0])
+    lis = hub.new_listener()
+    assert hub.snapshot(lis)["span"] == 300
+    for i in range(2000):
+        hub.restore("TS1", f"log{i}", now[0] - 40_000 + 20 * i, 4.0, None if i % 2 else "x.wav", {"encrypted": bool(i % 2)})
+    s = hub.snapshot(lis)
+    segs = s["channels"][0]["segments"]
+    assert s["span"] == 40_000 and len(segs) < 320 and sum(x["n"] for x in segs) == 2000 and segs[0]["ok"] and not segs[0]["encrypted"]
+    hub.set_retention(600)
+    assert hub.snapshot(lis)["span"] <= 600
+
+
+def test_recent_calls_say_where_their_audio_is():
+    from types import SimpleNamespace
+    clock = Clock(5000.0)
+    hub = Hub(clock=clock)
+    def setup(cid, t, enc=False):
+        hub.on_event(SimpleNamespace(kind="call", t=t, text="", data={"cmce": "D-SETUP", "call_id": cid, "ssi": 7, "calling_party_ssi": 8, "timeslot_assigned": 4, "encryption_flag": enc}))
+    setup(1, 5000.0)
+    hub.publish_audio(2, "a", 5000.2, tone(2), final=True)
+    hub.publish_audio(2, "b", 5004.0, tone(2), final=True)
+    hub.on_event(SimpleNamespace(kind="call", t=5007.0, text="", data={"cmce": "D-RELEASE", "call_id": 1}))
+    clock.t = 5100.0
+    setup(1, 5100.0)                                          # the network uses the number again
+    hub.restore("TS3", "log1", 4000.0, 3.0, "x.wav", {"group": 5, "talker": 6})
+    calls = hub.snapshot(hub.new_listener())["calls"]
+    assert [(c["t"], c["group"], c["tn"], c["play"] and c["play"]["start"]) for c in calls] == [
+        (5100.0, 7, 2, None), (5004.0, 7, 2, 5004.0), (5000.2, 7, 2, 5000.2), (4000.0, 5, 3, 4000.0)]
 
 
 def test_retention_pruning():
@@ -349,7 +397,7 @@ def test_snapshot_shape_and_active_flag():
     hub.publish_audio(1, "a", 1000.0, tone(1.0))
     lis = hub.new_listener()
     s = hub.snapshot(lis)
-    assert set(s) == {"type", "now", "net", "channels", "player", "calls"} and s["type"] == "state"
+    assert set(s) == {"type", "now", "net", "channels", "player", "calls", "span"} and s["type"] == "state"
     assert s["net"]["synced"] and s["net"]["mcc"] == 214 and s["net"]["carrier"] == "400.000 MHz"
     assert set(s["net"]) >= {"mode", "mnc", "cc", "la", "freq_hz", "encryption", "bursts_ok", "bursts_bad",
                              "traffic_slots", "freq_error_hz", "source", "carrier"}
@@ -365,10 +413,10 @@ def test_timeline_window_and_playing_flag():
     hub, clock = make()
     hub.publish_audio(1, "old", 1000.0, tone(1.0), final=True)
     hub.publish_audio(1, "recent", 1550.0, tone(1.0), final=True)
-    clock.t = 1700.0                                   # 'old' ended 699 s ago: outside the 600 s window
+    clock.t = 1700.0                                   # the bars show all that is kept
     lis = hub.new_listener()
     s = hub.snapshot(lis)
-    assert [x["sid"] for x in s["channels"][0]["segments"]] == ["recent"]
+    assert [x["sid"] for x in s["channels"][0]["segments"]] == ["old", "recent"] and s["span"] == 700
     lis.join = 1000.0
     lis.select("TS1")
     assert s["player"]["playing"] is False

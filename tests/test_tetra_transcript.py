@@ -249,8 +249,8 @@ def test_demo_tetra_source_produces_rows_through_the_fake_transcriber(tmp_path):
     asyncio.run(sc.shutdown())
 
 
-def test_how_long_the_audio_and_the_calls_are_kept(tmp_path):
-    """The buffer of the channels and the saved calls have their own times, they are remembered, and ★ saves a call."""
+def test_one_time_for_recordings_texts_and_bars(tmp_path):
+    """The saved calls, their text and the time bars share one time; it is remembered, ★ saves a call and a restart loses nothing."""
     import asyncio
     from aiohttp import web
     from aiohttp.test_utils import TestClient, TestServer
@@ -260,38 +260,52 @@ def test_how_long_the_audio_and_the_calls_are_kept(tmp_path):
     def pair():
         scanner, tetra = ScannerApp(None, base_dir=tmp_path), TetraApp(None)
         scanner.attach_tetra(tetra)
+        tetra.hub.carrier = "400.000 MHz"
         return scanner, tetra
 
     async def go():
         scanner, tetra = pair()
-        now = time.time()
-        add = lambda source, age: scanner.store.add(t_start=now - age * 60 - 1, t_end=now - age * 60, freq_hz=1, mode="x", duration_s=1.0, label="x", source=source)["id"]
-        old, star, new, other = add("tetra", 50), add("tetra", 50), add("tetra", 5), add("scanner", 50)
-        tetra.hub.publish_audio(1, "old", now - 1500, voice(2.0), final=True)
-        tetra.hub.publish_audio(1, "new", now - 60, voice(2.0), final=True)
+        now, tr = time.time(), tetra.transcript
+        tr.set_enabled(False)                                                     # recorded all the same
+        tr._since = now - 9999
+        tr.apply_keep()
+        for name, age in (("old", 3000), ("star", 2900), ("new", 300)):
+            tetra.hub.clock = lambda: now - age + 3
+            tetra.hub.publish_audio(1, name, now - age, voice(2.0), final=True)
+            assert tr.poll() == 1                                                 # saved before the memory forgets it
+        tetra.hub.clock = time.time
+        other = scanner.store.add(t_start=now - 3000, t_end=now - 2999, freq_hz=1, mode="x", duration_s=1.0, label="x", source="scanner")["id"]
+        rows = {r["t_start"]: r for r in scanner.store.query({"source": "tetra"})[0]}
+        star = next(r["id"] for t, r in rows.items() if abs(t - now + 2900) < 1)
+        assert all(r["stt_status"] == "disabled" and r["path"] for r in rows.values())
+        bar = lambda a: [round(now - s["start"]) for s in a.hub.buffer("TS1").timeline(0)]
+        assert bar(tetra) == [3000, 2900, 300] and all(s.buf is None for s in tetra.hub.buffer("TS1")._segs)
+        s2, t2 = pair()                                                           # the server starts again
+        t2.transcript.apply_keep(), t2.transcript.restore(), t2.transcript.restore()
+        assert bar(t2) == [3000, 2900, 300] and len(t2.hub.buffer("TS1").segment_audio(now - 3000, now)) == 48000
+        assert t2.transcript.poll() == 0                                          # and nothing is logged again
+        s2.store.close()
         app = web.Application()
-        tetra.transcript.routes(app)
+        tr.routes(app)
         async with TestClient(TestServer(app)) as c:
             async def post(path, body, status=200):
                 r = await c.post("/api/transcript" + path, json=body)
                 assert r.status == status, await r.text()
                 return await r.json()
             s = await (await c.get("/api/transcript/state")).json()
-            assert (s["buffer_min"], s["keep_min"], s["keep_own"]) == (30, 43200, False)
-            for bad in ({"buffer_min": 7}, {"buffer_min": True}, {"keep_min": -1}, {"keep_min": "10"}, []):
+            assert (s["keep_min"], s["keep_own"]) == (43200, False)
+            for bad in ({"keep_min": -1}, {"keep_min": "10"}, {"keep_min": True}, []):
                 await post("/settings", bad, 400)
             await post(f"/keep/{other}", {"kept": True}, 404)                     # a row of the scanner
             await post(f"/keep/{star}", {"kept": 1}, 400)
             assert (await post(f"/keep/{star}", {"kept": True}))["kept"] == 1
-            s = await post("/settings", {"buffer_min": 10, "keep_min": 30})
-            assert (s["buffer_min"], s["keep_min"], s["keep_own"], s["keep_common"]) == (10, 30, True, 43200)
-            assert [x["sid"] for x in tetra.hub.buffer("TS1").timeline(0)] == ["new"]
-            assert {r["id"] for r in scanner.store.query()[0]} == {star, new, other}
-            await post("/enable", {"enabled": False})                             # does not forget the rest
-            s2, t2 = pair()                                                       # the server starts again
-            st = t2.transcript.state()
-            assert (st["enabled"], st["buffer_min"], st["keep_min"]) == (False, 10, 30) and t2.hub.retention == 600
-            s2.store.close()
+            s = await post("/settings", {"keep_min": 30})
+            assert (s["keep_min"], s["keep_own"], s["keep_common"]) == (30, True, 43200)
+            assert bar(tetra) == [300] and tetra.hub.retention == 1800
+            assert sorted(round(now - r["t_start"]) for r in scanner.store.query({"source": "tetra"})[0]) == [300, 2900]     # ★ stays in the log
+            assert scanner.store.get(other) is not None
+            await post("/settings", {"keep_min": 0})
+            assert tetra.hub.retention > 1e10
             s = await post("/settings", {"keep_min": None})
             assert (s["keep_min"], s["keep_own"]) == (43200, False)
         scanner.store.close()
